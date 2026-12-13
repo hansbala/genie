@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Hardened-runtime exceptions. Keep this empty unless a feature needs one, and say why here.
+  Genie is not sandboxed (it launches apps and, later, searches files), so no app-sandbox key.
+-->
+<plist version="1.0">
+<dict>
+</dict>
+</plist>

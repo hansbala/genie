@@ -1,0 +1,10 @@
+[package]
+name = "genie"
+description = "A fast launcher for macOS."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+genie-core.workspace = true
+rune = { workspace = true, default-features = true }

@@ -1,0 +1,177 @@
+//! The launcher panel, after Spotlight on macOS 26: a Liquid Glass search capsule with the results
+//! on a second glass card below it, in SF Pro, following the system appearance and accent colour.
+
+use genie_core::{Icon, Item};
+use rune::{
+    Color, Cx, El, Key, KeyEvent, SurfaceFit, SystemMaterial, TextStyle, Tx, col, el, icon, row, text,
+    text_input,
+};
+
+use crate::{Genie, symbols};
+
+pub const WIDTH: f32 = 680.0;
+/// Room around the glass for its shadow; transparent, so clicks there fall through.
+pub const MARGIN: f32 = 20.0;
+/// App icon size in points.
+pub const ICON: f32 = 28.0;
+
+const BAR_H: f32 = 56.0;
+const ROW_H: f32 = 40.0;
+const CARD_RADIUS: f32 = 22.0;
+const ROW_RADIUS: f32 = 10.0;
+
+// Apple's type ramp: a large regular query, body-sized rows, small semibold section headings.
+const QUERY: TextStyle = TextStyle::new(22.0, 400.0);
+const ROW_TITLE: TextStyle = TextStyle::new(14.0, 400.0);
+const ROW_SUBTITLE: TextStyle = TextStyle::new(13.0, 400.0);
+const SECTION: TextStyle = TextStyle::new(11.0, 600.0);
+
+/// Semantic colours for text on glass, as AppKit's label colours.
+struct Palette {
+    label: Color,
+    secondary: Color,
+    tertiary: Color,
+    accent: Color,
+}
+
+impl Palette {
+    fn new(cx: &Cx<Genie>) -> Self {
+        let ink = if cx.system_dark() { Color::WHITE } else { Color::srgb(0x000000) };
+        Self { label: ink.alpha(0.88), secondary: ink.alpha(0.55), tertiary: ink.alpha(0.28), accent: cx.accent() }
+    }
+}
+
+pub fn view(s: &Genie, cx: &mut Cx<Genie>) -> El {
+    let p = Palette::new(cx);
+    let mut root = col().w_full().padding(MARGIN).gap(10.0).child(search_bar(s, &p));
+    if !s.results.is_empty() {
+        root = root.child(results(s, &p));
+    }
+    root
+}
+
+fn search_bar(s: &Genie, p: &Palette) -> El {
+    let field = text_input(&s.query, QUERY.lh(28.0))
+        .key("query")
+        .label("Search")
+        .single_line()
+        .grow(1.0)
+        .color(p.label)
+        .placeholder("Genie Search", p.tertiary)
+        .on_edit(|s: &mut Genie| &mut s.query)
+        .on_input_key(on_key)
+        .on_input_change(|s: &mut Genie, _| {
+            s.picked = 0;
+            s.rerun();
+        })
+        .on_submit(|s: &mut Genie, tx: &mut Tx| s.activate(tx));
+    row()
+        .key("bar")
+        .w_full()
+        .h(BAR_H)
+        .px(20.0)
+        .gap(12.0)
+        .center_y()
+        .radius(BAR_H / 2.0)
+        .system_material(SystemMaterial::Glass)
+        .window_drag()
+        .child(icon(&symbols::SEARCH, 20.0).color(p.secondary))
+        .child(field)
+}
+
+fn results(s: &Genie, p: &Palette) -> El {
+    let mut card = col()
+        .key("results")
+        .w_full()
+        .padding(6.0)
+        .radius(CARD_RADIUS)
+        .system_material(SystemMaterial::Glass);
+    let mut section = "";
+    for (i, item) in s.results.iter().enumerate() {
+        if item.section != section {
+            section = item.section;
+            card = card.child(
+                row().key(format!("section:{section}")).h(28.0).px(12.0).center_y().child(
+                    text(section).font(SECTION).color(p.secondary),
+                ),
+            );
+        }
+        card = card.child(result_row(s, i, item, p));
+    }
+    card
+}
+
+fn result_row(s: &Genie, i: usize, item: &Item, p: &Palette) -> El {
+    let on = i == s.picked;
+    let (fg, fg2) = if on { (Color::WHITE, Color::WHITE.alpha(0.78)) } else { (p.label, p.secondary) };
+    let mut r = row()
+        .key(item.id.clone())
+        .h(ROW_H)
+        .px(8.0)
+        .gap(10.0)
+        .radius(ROW_RADIUS)
+        .center_y()
+        .fill(if on { p.accent } else { Color::TRANSPARENT })
+        .child(row_icon(s, &item.icon))
+        .child(text(&item.title).font(ROW_TITLE).color(fg).truncate())
+        .on_press(move |s: &mut Genie, tx: &mut Tx| {
+            s.picked = i;
+            s.activate(tx);
+        });
+    if !item.subtitle.is_empty() {
+        r = r.child(text(&item.subtitle).font(ROW_SUBTITLE).color(fg2).truncate().grow(1.0));
+    }
+    r
+}
+
+fn row_icon(s: &Genie, icon_kind: &Icon) -> El {
+    match icon_kind {
+        Icon::File(path) => match s.icons.get(path) {
+            Some(img) if img.size().is_some() => el().size(ICON, ICON).pixels_fit(img.pixels(), SurfaceFit::Fit),
+            // Still loading: an empty slot keeps rows aligned without flashing a placeholder.
+            _ => el().size(ICON, ICON),
+        },
+        Icon::Symbol(name) => symbol_tile(name),
+        Icon::None => el().size(ICON, ICON),
+    }
+}
+
+/// A white symbol on a coloured rounded square, as System Settings draws its panes.
+fn symbol_tile(name: &str) -> El {
+    let (art, tint) = match name {
+        "globe" => (&symbols::GLOBE, 0x0A84FF),
+        "link" => (&symbols::LINK, 0x0A84FF),
+        "gear" => (&symbols::GEAR, 0x8E8E93),
+        "reload" => (&symbols::RELOAD, 0x30D158),
+        "power" => (&symbols::POWER, 0xFF453A),
+        "warning" => (&symbols::WARNING, 0xFF9F0A),
+        "calc" => (&symbols::CALC, 0xFF9F0A),
+        _ => (&symbols::DOT, 0x8E8E93),
+    };
+    // Inset like a macOS icon: the tile sits inside the 28-point slot.
+    el().size(ICON, ICON).center().child(
+        el().size(24.0, 24.0)
+            .radius(6.0)
+            .fill(Color::srgb(tint))
+            .center()
+            .child(icon(art, 15.0).color(Color::WHITE)),
+    )
+}
+
+fn on_key(s: &mut Genie, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let n = s.results.len();
+    match ev.key {
+        Key::Down if n > 0 => s.picked = (s.picked + 1) % n,
+        Key::Up if n > 0 => s.picked = (s.picked + n - 1) % n,
+        Key::Escape => s.hide(tx),
+        Key::Command(c @ '1'..='9') => {
+            let i = c as usize - '1' as usize;
+            if i < n {
+                s.picked = i;
+                s.activate(tx);
+            }
+        }
+        _ => return false,
+    }
+    true
+}

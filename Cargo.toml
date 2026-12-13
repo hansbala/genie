@@ -1,0 +1,34 @@
+[workspace]
+resolver = "3"
+members = ["crates/genie-core", "crates/genie"]
+default-members = ["crates/genie"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+rust-version = "1.99"
+
+[workspace.dependencies]
+genie-core = { path = "crates/genie-core" }
+
+# Rune is pre-release: pin one `dev` rev and keep the [patch.crates-io] block below on the same rev.
+# When bumping, check Rune's root Cargo.toml for the current patch list and rust-toolchain.toml.
+rune = { git = "https://github.com/anomalyco/rune", rev = "5a3712ac3221ab21d86f3d63a8dd45f7cd2fd1c7" }
+
+fend-core = "1"
+nucleo-matcher = "0.3"
+mlua = { version = "0.10", features = ["luajit", "vendored", "serialize"] }
+serde = { version = "1", features = ["derive"] }
+
+[patch.crates-io]
+winit = { git = "https://github.com/anomalyco/rune", rev = "5a3712ac3221ab21d86f3d63a8dd45f7cd2fd1c7" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "5a3712ac3221ab21d86f3d63a8dd45f7cd2fd1c7" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "5a3712ac3221ab21d86f3d63a8dd45f7cd2fd1c7" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "5a3712ac3221ab21d86f3d63a8dd45f7cd2fd1c7" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "5a3712ac3221ab21d86f3d63a8dd45f7cd2fd1c7" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

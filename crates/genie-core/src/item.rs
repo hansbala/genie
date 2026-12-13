@@ -1,0 +1,52 @@
+use std::path::PathBuf;
+
+/// One row in the results list.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Item {
+    /// Unique and stable across queries (used as the row key and, later, for frecency).
+    pub id: String,
+    pub title: String,
+    /// Secondary text after the title; empty for none.
+    pub subtitle: String,
+    /// Heading the row is grouped under ("Applications", "Calculator", ...).
+    pub section: &'static str,
+    pub icon: Icon,
+    pub action: Action,
+    pub tier: Tier,
+    /// Ordering within a tier; higher is better.
+    pub score: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Icon {
+    None,
+    /// The Finder icon of this file or bundle.
+    File(PathBuf),
+    /// A named symbol drawn white on a coloured tile, as System Settings does. The UI maps names
+    /// to artwork: `globe`, `link`, `gear`, `reload`, `power`, `warning`; unknown names draw `dot`.
+    Symbol(&'static str),
+}
+
+/// What happens when an item is picked. Only the UI performs actions.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// Open a file, folder or app bundle with its default handler.
+    Open(PathBuf),
+    OpenUrl(String),
+    Copy(String),
+    /// Open `init.lua` in the default text editor, creating a starter one if missing.
+    EditConfig,
+    ReloadConfig,
+    Quit,
+}
+
+/// Coarse ranking bucket; [`Item::score`] orders items inside one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Tier {
+    /// Always-available catch-alls ("Search the web for …").
+    Fallback = 0,
+    /// Fuzzy name matches.
+    Match = 1,
+    /// The query is clearly addressed to this item (a calculation, a `g foo` keyword search).
+    Intent = 2,
+}

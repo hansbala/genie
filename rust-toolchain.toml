@@ -1,0 +1,4 @@
+# Keep in lockstep with the pinned Rune rev's rust-toolchain.toml.
+[toolchain]
+channel = "1.99.1"
+components = ["clippy", "rustfmt"]
