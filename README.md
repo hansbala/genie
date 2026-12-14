@@ -4,7 +4,9 @@ A fast, Apple-like launcher for macOS: apps, a calculator, web search and Genie'
 under one hotkey, configured in Lua. Built in Rust with [Rune](https://github.com/anomalyco/rune).
 
 ```sh
-brew install --cask hansbala/tap/genie
+brew tap hansbala/tap
+brew trust --cask hansbala/tap/genie   # Homebrew 7 asks you to trust third-party casks
+brew install --cask genie
 ```
 
 Press **⌘⇧Space** (change it in `init.lua`).

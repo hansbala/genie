@@ -14,13 +14,13 @@ cask "genie" do
   end
 
   depends_on arch: :arm64
-  depends_on macos: ">= :sonoma"
+  depends_on macos: :sonoma
 
   app "Genie.app"
 
   # Upgrades quit Genie to replace it; start it again so the launcher keeps working.
-  postflight do
-    system_command "/usr/bin/open", args: ["-b", "com.hansbala.genie"]
+  postflight_steps do
+    run "/usr/bin/open", args: ["-b", "com.hansbala.genie"], must_succeed: false
   end
 
   uninstall quit:   "com.hansbala.genie",
