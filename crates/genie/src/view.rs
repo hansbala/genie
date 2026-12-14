@@ -76,6 +76,7 @@ fn search_bar(s: &Genie, p: &Palette) -> El {
         .center_y()
         .radius(BAR_H / 2.0)
         .system_material(SystemMaterial::Glass)
+        .shadow(8.0, 28.0, Color::srgb(0x000000).alpha(0.22))
         .window_drag()
         .child(icon(&symbols::SEARCH, 20.0).color(p.secondary));
     if let Some(mode) = &s.mode {
@@ -102,7 +103,8 @@ fn results(s: &Genie, p: &Palette) -> El {
         .w_full()
         .padding(6.0)
         .radius(CARD_RADIUS)
-        .system_material(SystemMaterial::Glass);
+        .system_material(SystemMaterial::Glass)
+        .shadow(10.0, 32.0, Color::srgb(0x000000).alpha(0.22));
     let mut section = "";
     for (i, item) in s.results.iter().enumerate() {
         if item.section != section {
@@ -160,6 +162,7 @@ fn symbol_tile(name: &str) -> El {
         "globe" => (&symbols::GLOBE, 0x0A84FF),
         "link" => (&symbols::LINK, 0x0A84FF),
         "gear" => (&symbols::GEAR, 0x8E8E93),
+        "welcome" => (&symbols::WAVE, 0xFF9F0A),
         "reload" => (&symbols::RELOAD, 0x30D158),
         "quit" => (&symbols::QUIT, 0x8E8E93),
         "lock" => (&symbols::LOCK, 0x5E5CE6),

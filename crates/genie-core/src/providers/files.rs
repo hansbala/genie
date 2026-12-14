@@ -185,7 +185,7 @@ impl Provider for Files {
                 let score = self.fuzzy.score(&pattern, text, &name)?;
                 // "genie" also matches genie.md exactly (the name scorer already covers folders).
                 let stem = path.file_stem().map(|s| s.to_string_lossy()).unwrap_or_default();
-                let exact = if !name.eq_ignore_ascii_case(text) && stem.eq_ignore_ascii_case(text) { crate::fuzzy::EXACT } else { 0 };
+                let exact = if !name.eq_ignore_ascii_case(text) && stem.eq_ignore_ascii_case(text) { crate::fuzzy::EXACT / 2 } else { 0 };
                 // Shallower paths first: ~/Projects/genie beats ~/a/b/c/genie.
                 let depth = path.components().count() as u32;
                 Some(((score + exact).saturating_sub(depth * 8), path))
@@ -202,8 +202,9 @@ impl Provider for Files {
                 icon: Icon::File(path.clone()),
                 action: Action::Open(path),
                 tier: Tier::Match,
-                // Below apps with the same match quality.
-                score: score * 9 / 10,
+                // Below apps and commands with the same match quality: "welcome" means the Welcome
+                // command before welcome.rs.
+                score: score * 3 / 4,
             });
         }
     }

@@ -405,6 +405,8 @@ fn main() {
             ("system", |s| scene(s, "lock")),
             ("power", |s| scene(s, "sh")),
             ("files", |s| scene(s, "genie")),
+            ("welcome", |s| scene(s, "welcome")),
+            ("google", |s| scene(s, "g ")),
         ],
         // SF Pro, the system UI font.
         families: ("System Font", "ui-monospace"),
@@ -484,7 +486,12 @@ fn main() {
     }
     rune::run_windows_with(RunOptions { accessory: true }, move |_| {
         let windows: Vec<rune::AnyWindowSpec> = vec![
-            WindowSpec::from_app("launcher", launcher).options(WindowOptions::launcher_panel()).into(),
+            // No system window shadow: for a transparent window macOS traces it from the content
+            // once and doesn't follow the panel as it resizes, leaving a stale outline. The glass
+            // shapes draw their own.
+            WindowSpec::from_app("launcher", launcher)
+                .options(WindowOptions::launcher_panel().macos(|m| m.shadow(false)))
+                .into(),
             WindowSpec::from_app("welcome", welcome).options(WindowOptions::default().resizable(false)).into(),
         ];
         windows

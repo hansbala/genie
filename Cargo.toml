@@ -4,7 +4,7 @@ members = ["crates/genie-core", "crates/genie"]
 default-members = ["crates/genie"]
 
 [workspace.package]
-version = "0.2.3"
+version = "0.2.4"
 edition = "2024"
 license = "MIT"
 rust-version = "1.99"

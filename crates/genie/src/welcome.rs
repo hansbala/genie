@@ -38,6 +38,8 @@ static ICON_PNG: &[u8] = include_bytes!("../../../assets/icon-1024.png");
 
 pub struct Welcome {
     pub step: usize,
+    /// Which way the last step change went, so pages slide in from the right going forward.
+    forward: bool,
     pub hotkey: String,
     pub hotkey_problem: Option<String>,
     pub spotlight_has_cmd_space: bool,
@@ -60,6 +62,7 @@ impl Welcome {
     pub fn new(launcher: AppHandle<Genie>, helper: OverlayHandle<Helper>, me: AppHandle<Welcome>, config: &config::Config) -> Self {
         Self {
             step: 0,
+            forward: true,
             hotkey: config.hotkey.clone(),
             hotkey_problem: None,
             spotlight_has_cmd_space: true,
@@ -184,6 +187,7 @@ impl Welcome {
 
     fn next(&mut self, tx: &mut Tx) {
         if self.step + 1 < STEPS {
+            self.forward = true;
             self.step += 1;
         } else {
             self.finish(tx);
@@ -191,6 +195,7 @@ impl Welcome {
     }
 
     fn back(&mut self) {
+        self.forward = false;
         self.step = self.step.saturating_sub(1);
     }
 
@@ -307,7 +312,7 @@ pub fn view(s: &Welcome, cx: &mut Cx<Welcome>) -> El {
         .child(
             col()
                 .key(format!("page-{}", s.step))
-                .transition(Transition::slide())
+                .transition(page_transition(s.forward))
                 .grow(1.0)
                 .w_full()
                 .px(48.0)
@@ -317,6 +322,13 @@ pub fn view(s: &Welcome, cx: &mut Cx<Welcome>) -> El {
                 .child(page),
         )
         .child(footer(s, &p))
+}
+
+/// The new page slides a little in from the side it comes from (right going forward, left going
+/// back) while it fades in; the old one just fades, so a change of direction never looks crossed.
+fn page_transition(forward: bool) -> Transition {
+    let from = if forward { 60.0 } else { -60.0 };
+    Transition::asymmetric(Transition::offset(from, 0.0).combined(Transition::opacity()), Transition::opacity())
 }
 
 fn heading(title: &str, lead: &str, p: &Palette) -> El {
@@ -506,7 +518,7 @@ fn done(s: &Welcome, p: &Palette) -> El {
         .child(group(
             vec![
                 tip(caps(&s.hotkey), "Open Genie", "From anywhere, in any app"),
-                tip(owned(&["g", "Space"]), "Search the web", "Also gh, yt, w — or add your own"),
+                tip(owned(&["g", "Space"]), "Search Google from Genie", "Type g and a space in Genie — gh, yt, w work too"),
                 tip(owned(&["⇧", "⇧"]), "Quick Look", "Preview the selected file"),
                 tip(owned(&["⌘", "↩"]), "Show in Finder", "Reveal the selected file or folder"),
             ],
