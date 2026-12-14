@@ -31,7 +31,6 @@ cask "genie" do
 
   zap trash: [
     "~/.config/genie",
-    "~/Library/Application Support/com.hansbala.genie",
     "~/Library/Caches/com.hansbala.genie",
     "~/Library/Preferences/com.hansbala.genie.plist",
   ]
