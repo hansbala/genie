@@ -51,11 +51,23 @@ pub fn spotlight_has_cmd_space() -> bool {
     enabled && is_cmd_space
 }
 
-/// Whether Genie has Full Disk Access: macOS lets only those apps read the privacy database.
+/// Whether Genie has Full Disk Access. There's no API to ask, so try what only it unlocks: these
+/// folders refuse to list (silently, with no prompt) without it. Folders that don't exist on
+/// this Mac don't count either way. (Not `~/Library/Containers`: probing that prompts.)
 pub fn full_disk_access() -> bool {
-    std::env::var_os("HOME").is_some_and(|home| {
-        std::fs::File::open(Path::new(&home).join("Library/Application Support/com.apple.TCC/TCC.db")).is_ok()
-    })
+    const PROTECTED: &[&str] = &[
+        "Library/Safari",
+        "Library/Mail",
+        "Library/Messages",
+        // Where older macOS kept the privacy database.
+        "Library/Application Support/com.apple.TCC",
+    ];
+    let Some(home) = std::env::var_os("HOME") else { return false };
+    PROTECTED
+        .iter()
+        .map(|p| Path::new(&home).join(p))
+        .filter(|p| p.exists())
+        .any(|p| std::fs::read_dir(p).is_ok())
 }
 
 /// A System Settings pane.
