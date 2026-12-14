@@ -28,7 +28,7 @@ parley_engine = { git = "https://github.com/anomalyco/rune", rev = "5a3712ac3221
 wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "5a3712ac3221ab21d86f3d63a8dd45f7cd2fd1c7" }
 naga = { git = "https://github.com/anomalyco/rune", rev = "5a3712ac3221ab21d86f3d63a8dd45f7cd2fd1c7" }
 
+# Full optimisation, but no whole-program LTO or single codegen unit: those cost minutes per
+# release build on CI and buy a launcher nothing measurable.
 [profile.release]
-lto = "thin"
-codegen-units = 1
 strip = true

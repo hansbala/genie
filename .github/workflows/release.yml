@@ -38,9 +38,10 @@ jobs:
             exit 1
           fi
 
-      # Restores what main's CI saved; never saves from a tag build.
+      # Restores the release-profile cache main's CI keeps warm; never saves from a tag build.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          shared-key: release
           save-if: false
 
       - name: Build

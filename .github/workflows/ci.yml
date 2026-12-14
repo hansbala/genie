@@ -35,3 +35,22 @@ jobs:
 
       - name: Shell scripts parse
         run: for f in scripts/*.sh; do bash -n "$f"; done
+
+  # Keeps a warm release-profile cache so tagged releases only rebuild Genie's own crates.
+  # Only pushes to main write it, so pull requests can never seed what a release restores.
+  release-cache:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: release
+          save-if: true
+
+      - name: Release build
+        run: cargo build --release --locked -p genie
