@@ -89,6 +89,16 @@ jobs:
           security unlock-keychain -p "$keychain_password" "$keychain"
           security import "$cert" -k "$keychain" -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
           rm -f "$cert"
+          # Apple's Developer ID G2 intermediate, pinned by fingerprint, so the chain verifies
+          # regardless of what the runner image ships.
+          intermediate="$RUNNER_TEMP/DeveloperIDG2CA.cer"
+          curl -sSfL https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$intermediate"
+          fingerprint=$(openssl x509 -inform der -in "$intermediate" -noout -fingerprint -sha256 | cut -d= -f2)
+          if [[ "$fingerprint" != "F1:6C:D3:C5:4C:7F:83:CE:A4:BF:1A:3E:6A:08:19:C8:AA:A8:E4:A1:52:8F:D1:44:71:5F:35:06:43:D2:DF:3A" ]]; then
+            echo "::error::unexpected Developer ID G2 intermediate fingerprint: $fingerprint"
+            exit 1
+          fi
+          security import "$intermediate" -k "$keychain"
           security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" > /dev/null
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
           identity=$(security find-identity -v -p codesigning "$keychain" | grep "Developer ID Application" | grep "($APPLE_TEAM_ID)" | head -1 | awk '{print $2}')
