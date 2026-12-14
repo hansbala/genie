@@ -12,6 +12,7 @@ mod symbols;
 mod system;
 mod tray;
 mod view;
+mod welcome;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -21,8 +22,10 @@ use std::time::{Duration, Instant};
 use genie_core::{Action, Engine, Icon, Item, Tier, config};
 use rune::{
     Align, App, AppHandle, AppSpec, DisplayTarget, Image, ImageCache, Mods, OverlayPlacement,
-    ResizeAnchor, ScreenEdge, TextEdit, Tx, Waker, WindowOptions,
+    ResizeAnchor, RunOptions, ScreenEdge, Shortcut, ShortcutError, ShortcutId, TextEdit, Titlebar, Tray,
+    Tx, Waker, WindowOptions, WindowSpec,
 };
+use welcome::Welcome;
 
 /// Must match `CFBundleIdentifier` in `packaging/Info.plist`.
 pub const BUNDLE_ID: &str = "com.hansbala.genie";
@@ -55,10 +58,16 @@ pub struct Genie {
     shift_held: bool,
     /// A Quick Look preview is open: keep the panel instead of hiding it when focus moves there.
     previewing: bool,
+    /// The global shortcut as configured, its registration, and why it couldn't register.
+    hotkey: String,
+    hotkey_id: Option<ShortcutId>,
+    hotkey_problem: Option<String>,
+    tray: Option<Tray>,
+    welcome: AppHandle<Welcome>,
 }
 
 impl Genie {
-    fn new(me: AppHandle<Genie>, config: &config::Loaded) -> Self {
+    fn new(me: AppHandle<Genie>, welcome: AppHandle<Welcome>, config: &config::Loaded) -> Self {
         let rerun = me.clone();
         let notify = Arc::new(move || rerun.update(|s: &mut Genie, _| s.rerun()));
         let mut query = TextEdit::new("");
@@ -76,7 +85,78 @@ impl Genie {
             shift_tap: None,
             shift_held: false,
             previewing: false,
+            hotkey: config.config.hotkey.clone(),
+            hotkey_id: None,
+            hotkey_problem: None,
+            tray: None,
+            welcome,
         }
+    }
+
+    /// Register the configured hotkey and menu bar icon once the app runs.
+    fn start(&mut self, menubar: bool) {
+        let accel = self.hotkey.clone();
+        if let Err(problem) = self.set_hotkey(&accel) {
+            eprintln!("genie: {problem}");
+        }
+        self.set_menubar(menubar);
+    }
+
+    /// Switch the global shortcut. On failure the previous one stays.
+    pub fn set_hotkey(&mut self, accel: &str) -> Result<(), String> {
+        let shortcut: Shortcut = accel.parse().map_err(|e| format!("“{accel}” isn't a shortcut: {e}"))?;
+        let previous = self.hotkey_id.take();
+        if let Some(id) = previous {
+            self.me.unregister_shortcut(id).ok();
+        }
+        match self.me.register_shortcut(shortcut.clone(), toggle) {
+            Ok(id) => {
+                self.hotkey_id = Some(id);
+                self.hotkey = accel.to_owned();
+                self.hotkey_problem = None;
+                self.tell_welcome();
+                Ok(())
+            }
+            Err(err) => {
+                let keys = welcome::caps(accel).join(" ");
+                let problem = match (err, self.me.shortcut_owner(&shortcut)) {
+                    (ShortcutError::Conflict, Some(owner)) => format!("{keys} is used by {owner}."),
+                    (ShortcutError::Conflict, None) => format!("{keys} is used by another app."),
+                    (err, _) => format!("{keys} can't be used: {err}"),
+                };
+                // Keep the shortcut that worked.
+                if previous.is_some()
+                    && let Ok(old) = self.hotkey.parse::<Shortcut>()
+                {
+                    self.hotkey_id = self.me.register_shortcut(old, toggle).ok();
+                } else {
+                    self.hotkey_problem = Some(problem.clone());
+                }
+                self.tell_welcome();
+                Err(problem)
+            }
+        }
+    }
+
+    fn tell_welcome(&self) {
+        let (hotkey, problem) = (self.hotkey.clone(), self.hotkey_problem.clone());
+        self.welcome.update(move |w: &mut Welcome, _| {
+            w.hotkey = hotkey;
+            w.hotkey_problem = problem;
+        });
+    }
+
+    /// Show or remove the menu bar icon.
+    pub fn set_menubar(&mut self, on: bool) {
+        if on && self.tray.is_none() && !headless() {
+            self.tray = tray::install(self.me.clone());
+        } else if !on {
+            self.tray = None;
+        }
+    }
+
+    pub fn open_welcome(&self) {
+        self.welcome.update(|w: &mut Welcome, _| w.open());
     }
 
     /// Run the current query again (on every edit, and when background data lands).
@@ -85,20 +165,13 @@ impl Genie {
             Some(mode) => self.engine.search_mode(&mode.keyword, &self.query.text),
             None => self.engine.search(&self.query.text),
         };
-        if self.mode.is_none()
-            && self.query.text.trim().is_empty()
-            && let Some(error) = &self.config_error
-        {
-            self.results.push(Item {
-                id: "config-error".into(),
-                title: "Config error — ↩ to edit init.lua".into(),
-                subtitle: error.clone(),
-                section: "Genie",
-                icon: Icon::Symbol("warning"),
-                action: Action::EditConfig,
-                tier: Tier::Intent,
-                score: 0,
-            });
+        if self.mode.is_none() && self.query.text.trim().is_empty() {
+            if let Some(error) = &self.config_error {
+                self.results.push(warning("config-error", "Config error — ↩ to edit init.lua", error, Action::EditConfig));
+            }
+            if let Some(problem) = &self.hotkey_problem {
+                self.results.push(warning("hotkey", "Genie's shortcut isn't working — ↩ to fix", problem, Action::ShowWelcome));
+            }
         }
         self.picked = self.picked.min(self.results.len().saturating_sub(1));
         self.request_icons();
@@ -223,6 +296,19 @@ impl Genie {
     }
 }
 
+fn warning(id: &str, title: &str, detail: &str, action: Action) -> Item {
+    Item {
+        id: id.into(),
+        title: title.into(),
+        subtitle: detail.into(),
+        section: "Genie",
+        icon: Icon::Symbol("warning"),
+        action,
+        tier: Tier::Intent,
+        score: 0,
+    }
+}
+
 fn toggle(s: &mut Genie, tx: &mut Tx) {
     if s.me.is_visible() { s.hide(tx) } else { s.show() }
 }
@@ -275,30 +361,72 @@ fn main() {
         families: ("System Font", "ui-monospace"),
         ..AppSpec::without_init("Genie", (view::WIDTH + 2.0 * view::MARGIN, 100.0), view::view)
     };
-    let app = App::new(spec);
-    let me = app.handle();
-    let hotkey = loaded.config.hotkey.clone();
+    let welcome_spec = AppSpec::<Welcome> {
+        setup: Some(Welcome::connect),
+        on_key: Some(welcome::on_key),
+        scenes: &[
+            ("hello", |w| welcome::scene(w, 0)),
+            ("shortcut", |w| welcome::scene(w, 1)),
+            ("waiting", |w| {
+                welcome::scene(w, 1);
+                w.waiting_for_spotlight = true;
+            }),
+            ("settings", |w| welcome::scene(w, 2)),
+            ("done", |w| welcome::scene(w, 3)),
+        ],
+        families: ("System Font", "ui-monospace"),
+        ..AppSpec::without_init("Welcome to Genie", welcome::SIZE, welcome::view)
+    };
     let menubar = loaded.config.menubar;
     if !headless() {
         login::sync(loaded.config.launch_at_login);
     }
-    let app = app
-        .init(move || Genie::new(me, &loaded))
+    let first_run = !welcome::welcomed();
+
+    let launcher = App::new(spec);
+    let welcome = App::new(welcome_spec);
+    let (launcher_handle, welcome_handle) = (launcher.handle(), welcome.handle());
+    let config = loaded.config.clone();
+    let (me, welcome_for_launcher) = (launcher_handle.clone(), welcome_handle.clone());
+    let launcher = launcher
+        .init(move || Genie::new(me, welcome_for_launcher, &loaded))
         .windowless()
-        .accessory()
         .keep_running()
-        .window_options(WindowOptions::launcher_panel())
         .fit_content_height()
         .resize_anchor(ResizeAnchor::Top)
-        .global_shortcut(&hotkey, toggle)
         .on_modifiers(|s, mods, _| s.modifiers_changed(mods))
         .on_focus(|s, focused, tx| {
             if !focused && !s.previewing {
                 s.hide(tx);
             }
         });
-    eprintln!("genie: press {hotkey} to search");
-    // Kept alive until the app quits; dropping it removes the icon.
-    let _tray = (menubar && !headless()).then(|| tray::install(app.handle())).flatten();
-    app.run();
+    let (me, launcher_for_welcome) = (welcome_handle.clone(), launcher_handle.clone());
+    let mut welcome = welcome
+        .init(move || {
+            let mut w = Welcome::new(launcher_for_welcome, me, &config);
+            if first_run && !headless() {
+                w.watch();
+            }
+            w
+        })
+        .titlebar(Titlebar::new(28.0))
+        .centered()
+        .keep_running()
+        .on_close(|w, _| w.closed());
+    if !first_run {
+        welcome = welcome.windowless();
+    }
+
+    // Shortcuts and the menu bar icon need the running app; ask as soon as it starts.
+    if !headless() {
+        let start = launcher_handle.clone();
+        std::thread::spawn(move || start.update(move |s: &mut Genie, _| s.start(menubar)));
+    }
+    rune::run_windows_with(RunOptions { accessory: true }, move |_| {
+        let windows: Vec<rune::AnyWindowSpec> = vec![
+            WindowSpec::from_app("launcher", launcher).options(WindowOptions::launcher_panel()).into(),
+            WindowSpec::from_app("welcome", welcome).options(WindowOptions::default().resizable(false)).into(),
+        ];
+        windows
+    });
 }

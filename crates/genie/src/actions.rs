@@ -20,6 +20,7 @@ pub fn run(s: &mut Genie, tx: &mut Tx, action: Action) {
         }
         Action::Copy(text) => tx.copy(text),
         Action::EditConfig => edit_config(),
+        Action::ShowWelcome => s.open_welcome(),
         Action::ReloadConfig => return tx.relaunch(),
         Action::Quit => return tx.quit(),
         Action::System(command) => system::run(command),

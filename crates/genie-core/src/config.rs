@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use mlua::{Lua, LuaSerdeExt, Table, Value};
+use mlua::{Lua, LuaSerdeExt, Table};
 use serde::Deserialize;
 
 #[derive(Clone, Debug, Deserialize)]
@@ -173,10 +173,72 @@ fn eval_lua(source: &str, path: &Path) -> mlua::Result<Config> {
 
     lua.load(source).set_name(format!("@{}", path.display())).exec()?;
 
-    match lua.named_registry_value::<Value>(SETUP_KEY)? {
-        Value::Nil => Ok(Config::default()),
+    match lua.named_registry_value::<mlua::Value>(SETUP_KEY)? {
+        mlua::Value::Nil => Ok(Config::default()),
         opts => lua.from_value(opts),
     }
+}
+
+/// A setting value the welcome window writes into `init.lua`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Value {
+    Bool(bool),
+    Str(String),
+}
+
+impl Value {
+    fn lua(&self) -> String {
+        match self {
+            Self::Bool(b) => b.to_string(),
+            // Lua reads Rust's `{:?}` escapes (\", \\, \n) the same way.
+            Self::Str(s) => format!("{s:?}"),
+        }
+    }
+}
+
+/// Set a top-level `genie.setup { ... }` option in the user's `init.lua`, keeping everything
+/// else (comments, other settings, formatting) as it is. Creates the file from the starter if
+/// it doesn't exist. The edited file is checked to still load before it replaces the old one.
+pub fn set_option(key: &str, value: &Value) -> Result<(), String> {
+    let path = config_path();
+    let source = match std::fs::read_to_string(&path) {
+        Ok(source) => source,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => STARTER.to_owned(),
+        Err(err) => return Err(format!("{}: {err}", path.display())),
+    };
+    let updated = set_option_in(&source, key, value)?;
+    eval(&updated, &path).map_err(|err| format!("init.lua wouldn't load after setting {key}: {err}"))?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    // Write beside it, then rename: a crash mid-write never leaves a half-written config.
+    let temp = path.with_extension("lua.tmp");
+    std::fs::write(&temp, updated).map_err(|e| format!("{}: {e}", temp.display()))?;
+    std::fs::rename(&temp, &path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// [`set_option`] on a string: replace the first `key = …` line, or add one right after the
+/// line that opens `setup {`.
+pub fn set_option_in(source: &str, key: &str, value: &Value) -> Result<String, String> {
+    let mut lines: Vec<String> = source.lines().map(str::to_owned).collect();
+    let assignment = |line: &str| {
+        let trimmed = line.trim_start();
+        trimmed.strip_prefix(key).is_some_and(|rest| rest.trim_start().starts_with('='))
+    };
+    if let Some(line) = lines.iter_mut().find(|l| assignment(l)) {
+        let indent: String = line.chars().take_while(|c| c.is_whitespace()).collect();
+        *line = format!("{indent}{key} = {},", value.lua());
+    } else {
+        let opens_setup = |line: &String| {
+            let squeezed: String = line.chars().filter(|c| !c.is_whitespace()).collect();
+            !squeezed.starts_with("--") && (squeezed.contains("setup{") || squeezed.contains("setup({"))
+        };
+        let Some(at) = lines.iter().position(opens_setup) else {
+            return Err(format!("couldn't find `genie.setup {{` in init.lua; add `{key} = {}` there", value.lua()));
+        };
+        lines.insert(at + 1, format!("  {key} = {},", value.lua()));
+    }
+    Ok(lines.join("\n") + "\n")
 }
 
 /// Written by "Edit Genie Config" when no `init.lua` exists yet.
@@ -225,6 +287,29 @@ mod tests {
         assert!(err.contains("menu_bar"), "{err}");
         let err = eval_str("genie.setup {").unwrap_err();
         assert!(err.contains("init.lua"), "{err}");
+    }
+
+    #[test]
+    fn set_option_replaces_or_adds_one_line() {
+        let source = "local genie = require(\"genie\")\ngenie.setup {\n  -- toggle\n  hotkey = \"cmd+shift+space\",\n  menubar = true,\n}\n";
+        let updated = set_option_in(source, "hotkey", &Value::Str("cmd+space".into())).unwrap();
+        assert!(updated.contains("  hotkey = \"cmd+space\","), "{updated}");
+        assert!(updated.contains("  -- toggle\n"), "comments stay");
+        let config = eval_str(&updated).unwrap();
+        assert_eq!(config.hotkey, "cmd+space");
+
+        let updated = set_option_in(&updated, "launch_at_login", &Value::Bool(false)).unwrap();
+        let config = eval_str(&updated).unwrap();
+        assert!(!config.launch_at_login);
+        assert!(config.menubar);
+
+        assert!(set_option_in("print(1)\n", "menubar", &Value::Bool(false)).is_err());
+    }
+
+    #[test]
+    fn set_option_edits_the_starter() {
+        let updated = set_option_in(STARTER, "menubar", &Value::Bool(false)).unwrap();
+        assert!(!eval_str(&updated).unwrap().menubar);
     }
 
     #[test]

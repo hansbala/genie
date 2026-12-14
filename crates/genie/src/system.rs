@@ -28,6 +28,50 @@ fn loginwindow(event: &str) {
     spawn(Command::new("/usr/bin/osascript").args(["-e", &script]));
 }
 
+/// Whether Spotlight's "Show Spotlight search" shortcut is on and still ⌘Space.
+/// Reads the same preference System Settings › Keyboard Shortcuts › Spotlight writes.
+pub fn spotlight_has_cmd_space() -> bool {
+    let Some(home) = std::env::var_os("HOME") else { return true };
+    let prefs = Path::new(&home).join("Library/Preferences/com.apple.symbolichotkeys.plist");
+    let read = |key: &str| {
+        Command::new("/usr/bin/plutil")
+            .args(["-extract", key, "raw", "-o", "-"])
+            .arg(&prefs)
+            .stderr(Stdio::null())
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+    };
+    // Hotkey 64 is "Show Spotlight search". Missing means macOS's default: on, ⌘Space.
+    let enabled = read("AppleSymbolicHotKeys.64.enabled").is_none_or(|v| v == "true" || v == "1");
+    let key_code = read("AppleSymbolicHotKeys.64.value.parameters.1");
+    let modifiers = read("AppleSymbolicHotKeys.64.value.parameters.2");
+    let is_cmd_space = key_code.is_none_or(|k| k == "49") && modifiers.is_none_or(|m| m == "1048576");
+    enabled && is_cmd_space
+}
+
+/// Whether Genie has Full Disk Access: macOS lets only those apps read the privacy database.
+pub fn full_disk_access() -> bool {
+    std::env::var_os("HOME").is_some_and(|home| {
+        std::fs::File::open(Path::new(&home).join("Library/Application Support/com.apple.TCC/TCC.db")).is_ok()
+    })
+}
+
+/// A System Settings pane.
+pub enum Settings {
+    KeyboardShortcuts,
+    FullDiskAccess,
+}
+
+pub fn open_settings(pane: Settings) {
+    let url = match pane {
+        Settings::KeyboardShortcuts => "x-apple.systempreferences:com.apple.Keyboard-Settings.extension?Shortcuts",
+        Settings::FullDiskAccess => "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles",
+    };
+    spawn(Command::new("/usr/bin/open").arg(url));
+}
+
 /// Reveal `path` in a Finder window, selected.
 pub fn reveal(path: &Path) {
     spawn(Command::new("/usr/bin/open").arg("-R").arg(path));

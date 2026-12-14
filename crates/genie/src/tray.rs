@@ -14,6 +14,7 @@ pub fn install(app: AppHandle<Genie>) -> Option<Tray> {
         TrayItem::Action { id: "version".into(), label: format!("Genie {VERSION}"), enabled: false },
         TrayItem::Separator,
         TrayItem::action("open", "Open Genie"),
+        TrayItem::action("welcome", "Welcome to Genie…"),
         TrayItem::Separator,
         TrayItem::action("edit", "Edit Config…"),
         TrayItem::action("reload", "Reload Config"),
@@ -24,6 +25,7 @@ pub fn install(app: AppHandle<Genie>) -> Option<Tray> {
         TrayEvent::Activate { .. } => app.update(|s, _| s.show()),
         TrayEvent::Menu(id) => match id.as_str() {
             "open" => app.update(|s, _| s.show()),
+            "welcome" => app.update(|s, _| s.open_welcome()),
             "edit" => actions::edit_config(),
             "reload" => app.relaunch(),
             "quit" => app.quit(),

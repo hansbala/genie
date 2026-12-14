@@ -36,6 +36,8 @@ pub enum Action {
     Copy(String),
     /// Open `init.lua` in the default text editor, creating a starter one if missing.
     EditConfig,
+    /// Open the welcome window (setup: shortcut, login item, menu bar, permissions).
+    ShowWelcome,
     ReloadConfig,
     Quit,
     System(SystemCommand),
