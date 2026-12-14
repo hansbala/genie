@@ -2,14 +2,15 @@
 //! is open (Full Disk Access), as Raycast and BetterDisplay do. macOS lists an app there only once
 //! it's added, and dragging the app in is the quickest way.
 //!
-//! The card floats above other windows without taking focus, and closes by itself once the
-//! access is granted (the welcome window watches for it).
+//! The card is an overlay: it takes clicks and drags but never keystrokes, so the password
+//! prompt System Settings shows next keeps the keyboard. It hides once the drop lands, and
+//! for good once the access is granted (the welcome window watches for it).
 
 use std::path::PathBuf;
 
 use rune::{
-    Align, AppHandle, Color, Cursor, Cx, DisplayTarget, DragItem, El, Image, ImageCache, OverlayPlacement,
-    ScreenEdge, SurfaceFit, SystemMaterial, TextStyle, Tx, Waker, col, el, row, spacer, text,
+    Color, Cursor, Cx, DragItem, DragOutcome, El, Image, ImageCache, OverlayHandle, OverlaySpec, ScreenEdge,
+    SurfaceFit, SystemMaterial, TextStyle, col, el, row, spacer, text,
 };
 
 pub const SIZE: (f32, f32) = (460.0, 128.0);
@@ -23,35 +24,39 @@ pub struct Helper {
     icon: Option<Image>,
     cache: Option<ImageCache>,
     dragging: bool,
-    me: AppHandle<Helper>,
+    me: Option<OverlayHandle<Helper>>,
+}
+
+/// The overlay's spec and first state, for `App::overlay`. It starts hidden.
+pub fn overlay() -> (OverlaySpec<Helper>, Helper) {
+    let spec = OverlaySpec::new("add-genie", SIZE, view).edge(ScreenEdge::Bottom).margin(96.0).interactive(true);
+    (spec, Helper { app: app_bundle(), icon: None, cache: None, dragging: false, me: None })
 }
 
 impl Helper {
-    pub fn new(me: AppHandle<Helper>) -> Self {
-        Self { app: app_bundle(), icon: None, cache: None, dragging: false, me }
-    }
-
-    pub fn connect(&mut self, waker: Waker) {
-        if self.cache.is_none() {
-            let cache = ImageCache::new(waker);
-            self.icon = Some(cache.load_scaled(ICON_PNG, 56.0, 2.0));
-            self.cache = Some(cache);
-        }
+    pub fn connect(&mut self, me: OverlayHandle<Helper>) {
+        self.me = Some(me);
     }
 
     /// Float the card near the bottom of the screen, below where System Settings opens.
     pub fn show(&mut self) {
-        self.me.place(DisplayTarget::Primary, OverlayPlacement::Edge {
-            edge: ScreenEdge::Bottom,
-            margin: 96.0,
-            align: Align::Center,
-            inset: 0.0,
-        });
-        self.me.open();
+        if self.cache.is_none() {
+            // Decoded once, before the first show, so the card never appears without its icon.
+            let cache = ImageCache::new(std::sync::Arc::new(|| {}));
+            let icon = cache.load_scaled(ICON_PNG, 56.0, 2.0);
+            icon.wait().ok();
+            self.icon = Some(icon);
+            self.cache = Some(cache);
+        }
+        if let Some(me) = &self.me {
+            me.show();
+        }
     }
 
     pub fn hide(&self) {
-        self.me.close();
+        if let Some(me) = &self.me {
+            me.hide();
+        }
     }
 }
 
@@ -61,14 +66,6 @@ fn app_bundle() -> PathBuf {
         .ok()
         .and_then(|exe| exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app")).map(PathBuf::from))
         .unwrap_or_else(|| PathBuf::from("/Applications/Genie.app"))
-}
-
-/// Headless snapshots.
-pub fn scene(h: &mut Helper) {
-    h.connect(std::sync::Arc::new(|| {}));
-    if let Some(icon) = &h.icon {
-        icon.wait().ok();
-    }
 }
 
 pub fn view(s: &Helper, cx: &mut Cx<Helper>) -> El {
@@ -90,7 +87,13 @@ pub fn view(s: &Helper, cx: &mut Cx<Helper>) -> El {
         .child(icon)
         .drag_out(|s: &Helper| Some(DragItem::new().file(&s.app)))
         .on_drag_start(|s: &mut Helper, _| s.dragging = true)
-        .on_drag_end(|s: &mut Helper, _, _| s.dragging = false);
+        .on_drag_end(|s: &mut Helper, outcome, _| {
+            s.dragging = false;
+            // Dropped into the list: get out of the way of the switch and the password prompt.
+            if outcome != DragOutcome::Cancelled {
+                s.hide();
+            }
+        });
     let close = row()
         .key("close")
         .role("button")
@@ -101,7 +104,7 @@ pub fn view(s: &Helper, cx: &mut Cx<Helper>) -> El {
         .fill(ink.alpha(0.08))
         .hover_fill(ink.alpha(0.16))
         .child(text("✕").font(TextStyle::new(11.0, 600.0)).color(ink.alpha(0.6)))
-        .on_press(|_: &mut Helper, tx: &mut Tx| tx.close_window());
+        .on_press(|s: &mut Helper| s.hide());
     let card = row()
         .key("card")
         .w_full()

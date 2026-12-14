@@ -379,24 +379,19 @@ fn main() {
         families: ("System Font", "ui-monospace"),
         ..AppSpec::without_init("Welcome to Genie", welcome::SIZE, welcome::view)
     };
-    let helper_spec = AppSpec::<Helper> {
-        setup: Some(Helper::connect),
-        scenes: &[("card", helper::scene)],
-        families: ("System Font", "ui-monospace"),
-        ..AppSpec::without_init("Add Genie", helper::SIZE, helper::view)
-    };
     let menubar = loaded.config.menubar;
     if !headless() {
         login::sync(loaded.config.launch_at_login);
     }
     let first_run = !welcome::welcomed();
-    let helper = App::new(helper_spec);
-    let helper_handle = helper.handle();
-    let helper_me = helper_handle.clone();
-    let helper = helper.init(move || Helper::new(helper_me)).windowless().keep_running();
 
     let launcher = App::new(spec);
-    let welcome = App::new(welcome_spec);
+    let mut welcome = App::new(welcome_spec);
+    // The "drag Genie in" card: an overlay, so it never takes the keyboard.
+    let (helper_spec, helper_state) = helper::overlay();
+    let helper_handle = welcome.overlay(helper_spec, helper_state);
+    let helper_me = helper_handle.clone();
+    helper_handle.update(move |h: &mut Helper, _| h.connect(helper_me));
     let (launcher_handle, welcome_handle) = (launcher.handle(), welcome.handle());
     let config = loaded.config.clone();
     let (me, welcome_for_launcher) = (launcher_handle.clone(), welcome_handle.clone());
@@ -438,17 +433,6 @@ fn main() {
         let windows: Vec<rune::AnyWindowSpec> = vec![
             WindowSpec::from_app("launcher", launcher).options(WindowOptions::launcher_panel()).into(),
             WindowSpec::from_app("welcome", welcome).options(WindowOptions::default().resizable(false)).into(),
-            // Floats above System Settings without taking focus from it.
-            WindowSpec::from_app("helper", helper)
-                .options(
-                    WindowOptions::default()
-                        .borderless(true)
-                        .transparent(true)
-                        .always_on_top(true)
-                        .resizable(false)
-                        .macos(|m| m.nonactivating_panel(true)),
-                )
-                .into(),
         ];
         windows
     });

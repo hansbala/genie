@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use genie_core::config::{self, Value};
 use rune::{
-    Align, AppHandle, Color, Cx, El, Image, ImageCache, Key, KeyEvent, Shortcut, SurfaceFit, TextStyle,
+    Align, AppHandle, Color, Cx, El, Image, ImageCache, Key, KeyEvent, OverlayHandle, Shortcut, SurfaceFit, TextStyle,
     Transition, Tx, Waker, col, el, icon, row, spacer, text,
 };
 
@@ -52,12 +52,12 @@ pub struct Welcome {
     cache: Option<ImageCache>,
     watching: Arc<AtomicBool>,
     launcher: AppHandle<Genie>,
-    helper: AppHandle<Helper>,
+    helper: OverlayHandle<Helper>,
     me: AppHandle<Welcome>,
 }
 
 impl Welcome {
-    pub fn new(launcher: AppHandle<Genie>, helper: AppHandle<Helper>, me: AppHandle<Welcome>, config: &config::Config) -> Self {
+    pub fn new(launcher: AppHandle<Genie>, helper: OverlayHandle<Helper>, me: AppHandle<Welcome>, config: &config::Config) -> Self {
         Self {
             step: 0,
             hotkey: config.hotkey.clone(),
