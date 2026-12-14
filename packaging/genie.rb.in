@@ -19,8 +19,11 @@ cask "genie" do
   app "Genie.app"
 
   # Upgrades quit Genie to replace it; start it again so the launcher keeps working.
-  postflight_steps do
-    run "/usr/bin/open", args: ["-b", "com.hansbala.genie"], must_succeed: false
+  # A Ruby `postflight` (deprecated, but still supported for third-party taps) rather than
+  # `postflight_steps`: Homebrew sandboxes steps, and the sandbox can't ask Launch Services to
+  # open an app ("Couldn't communicate with a helper application").
+  postflight do
+    system_command "/usr/bin/open", args: ["-b", "com.hansbala.genie"], must_succeed: false
   end
 
   uninstall quit:   "com.hansbala.genie",

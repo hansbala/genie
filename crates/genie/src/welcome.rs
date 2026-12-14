@@ -17,6 +17,7 @@ use rune::{
     Transition, Tx, Waker, col, el, icon, row, spacer, text,
 };
 
+use crate::helper::Helper;
 use crate::system::{self, Settings};
 use crate::{Genie, login, symbols};
 
@@ -51,11 +52,12 @@ pub struct Welcome {
     cache: Option<ImageCache>,
     watching: Arc<AtomicBool>,
     launcher: AppHandle<Genie>,
+    helper: AppHandle<Helper>,
     me: AppHandle<Welcome>,
 }
 
 impl Welcome {
-    pub fn new(launcher: AppHandle<Genie>, me: AppHandle<Welcome>, config: &config::Config) -> Self {
+    pub fn new(launcher: AppHandle<Genie>, helper: AppHandle<Helper>, me: AppHandle<Welcome>, config: &config::Config) -> Self {
         Self {
             step: 0,
             hotkey: config.hotkey.clone(),
@@ -70,6 +72,7 @@ impl Welcome {
             cache: None,
             watching: Arc::new(AtomicBool::new(false)),
             launcher,
+            helper,
             me,
         }
     }
@@ -109,14 +112,24 @@ impl Welcome {
 
     fn observed(&mut self, spotlight_has_cmd_space: bool, full_disk_access: bool) {
         self.spotlight_has_cmd_space = spotlight_has_cmd_space;
+        if full_disk_access && !self.full_disk_access {
+            self.helper.update(|h: &mut Helper, _| h.hide());
+        }
         self.full_disk_access = full_disk_access;
         if self.waiting_for_spotlight && !spotlight_has_cmd_space {
             self.apply_hotkey(CMD_SPACE.to_owned());
         }
     }
 
+    /// Open Full Disk Access with the "drag Genie in" card beside it.
+    fn request_full_disk_access(&mut self) {
+        system::open_settings(Settings::FullDiskAccess);
+        self.helper.update(|h: &mut Helper, _| h.show());
+    }
+
     pub fn closed(&mut self) {
         self.watching.store(false, Ordering::Release);
+        self.helper.update(|h: &mut Helper, _| h.hide());
         self.waiting_for_spotlight = false;
         mark_welcomed();
     }
@@ -403,7 +416,7 @@ fn settings(s: &Welcome, p: &Palette) -> El {
     let full_disk: El = if s.full_disk_access {
         text("✓ Allowed").font(BODY_STRONG).color(Color::srgb(0x30D158))
     } else {
-        button("full-disk", "Open Settings…", false, p).on_press(|_: &mut Welcome| system::open_settings(Settings::FullDiskAccess))
+        button("full-disk", "Open Settings…", false, p).on_press(|s: &mut Welcome| s.request_full_disk_access())
     };
     let rows = group(
         vec![

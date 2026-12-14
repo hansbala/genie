@@ -7,6 +7,7 @@
 #![deny(unsafe_code)]
 
 mod actions;
+mod helper;
 mod login;
 mod symbols;
 mod system;
@@ -25,6 +26,7 @@ use rune::{
     ResizeAnchor, RunOptions, ScreenEdge, Shortcut, ShortcutError, ShortcutId, TextEdit, Titlebar, Tray,
     Tx, Waker, WindowOptions, WindowSpec,
 };
+use helper::Helper;
 use welcome::Welcome;
 
 /// Must match `CFBundleIdentifier` in `packaging/Info.plist`.
@@ -377,11 +379,21 @@ fn main() {
         families: ("System Font", "ui-monospace"),
         ..AppSpec::without_init("Welcome to Genie", welcome::SIZE, welcome::view)
     };
+    let helper_spec = AppSpec::<Helper> {
+        setup: Some(Helper::connect),
+        scenes: &[("card", helper::scene)],
+        families: ("System Font", "ui-monospace"),
+        ..AppSpec::without_init("Add Genie", helper::SIZE, helper::view)
+    };
     let menubar = loaded.config.menubar;
     if !headless() {
         login::sync(loaded.config.launch_at_login);
     }
     let first_run = !welcome::welcomed();
+    let helper = App::new(helper_spec);
+    let helper_handle = helper.handle();
+    let helper_me = helper_handle.clone();
+    let helper = helper.init(move || Helper::new(helper_me)).windowless().keep_running();
 
     let launcher = App::new(spec);
     let welcome = App::new(welcome_spec);
@@ -403,7 +415,7 @@ fn main() {
     let (me, launcher_for_welcome) = (welcome_handle.clone(), launcher_handle.clone());
     let mut welcome = welcome
         .init(move || {
-            let mut w = Welcome::new(launcher_for_welcome, me, &config);
+            let mut w = Welcome::new(launcher_for_welcome, helper_handle, me, &config);
             if first_run && !headless() {
                 w.watch();
             }
@@ -426,6 +438,17 @@ fn main() {
         let windows: Vec<rune::AnyWindowSpec> = vec![
             WindowSpec::from_app("launcher", launcher).options(WindowOptions::launcher_panel()).into(),
             WindowSpec::from_app("welcome", welcome).options(WindowOptions::default().resizable(false)).into(),
+            // Floats above System Settings without taking focus from it.
+            WindowSpec::from_app("helper", helper)
+                .options(
+                    WindowOptions::default()
+                        .borderless(true)
+                        .transparent(true)
+                        .always_on_top(true)
+                        .resizable(false)
+                        .macos(|m| m.nonactivating_panel(true)),
+                )
+                .into(),
         ];
         windows
     });
