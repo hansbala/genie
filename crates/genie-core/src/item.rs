@@ -22,6 +22,8 @@ pub enum Icon {
     None,
     /// The Finder icon of this file or bundle.
     File(PathBuf),
+    /// A thumbnail of this image file.
+    Image(PathBuf),
     /// A named symbol drawn white on a coloured tile, as System Settings does. The UI maps names
     /// to artwork: `globe`, `link`, `gear`, `reload`, `power`, `warning`; unknown names draw `dot`.
     Symbol(&'static str),
@@ -41,6 +43,11 @@ pub enum Action {
     ReloadConfig,
     Quit,
     System(SystemCommand),
+    /// Paste clipboard history entry `id` into the app in front (or copy it, with ⌘↩).
+    PasteClip(i64),
+    /// Open the launcher on the clipboard history.
+    ShowClipboard,
+    ClearClipboard,
 }
 
 /// macOS session and power commands.

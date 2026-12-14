@@ -32,6 +32,20 @@ genie.setup {
     max_results = 5,
   },
 
+  -- Clipboard history: text, images and copied files, kept on this Mac only.
+  -- ↩ pastes into the app you were using (needs Accessibility), ⌘↩ copies, ⌘⌫ deletes.
+  -- Type "clip" and a space in Genie to get here too.
+  clipboard = {
+    enabled = true,
+    hotkey = "cmd+shift+c",
+    max_items = 10000,
+    keep_days = 60,
+    -- Bundle ids of apps whose copies are never kept, e.g. { "com.bitwarden.desktop" }.
+    ignore_apps = {},
+    -- Skip what password managers mark as secret (passwords, one-time codes).
+    skip_concealed = false,
+  },
+
   -- Search engines. Each keyword is also a prefix: type "g" and a space to enter Google mode,
   -- then everything you type searches Google. Backspace on an empty query or Esc leaves it.
   web = {

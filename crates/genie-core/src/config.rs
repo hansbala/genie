@@ -23,6 +23,7 @@ pub struct Config {
     pub apps: AppsConfig,
     pub files: FilesConfig,
     pub web: WebConfig,
+    pub clipboard: ClipboardConfig,
 }
 
 impl Default for Config {
@@ -35,6 +36,7 @@ impl Default for Config {
             apps: AppsConfig::default(),
             files: FilesConfig::default(),
             web: WebConfig::default(),
+            clipboard: ClipboardConfig::default(),
         }
     }
 }
@@ -63,6 +65,36 @@ pub struct FilesConfig {
 impl Default for FilesConfig {
     fn default() -> Self {
         Self { enabled: true, dirs: vec!["~".into()], exclude: Vec::new(), max_results: 5 }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ClipboardConfig {
+    /// Keep a history of what you copy.
+    pub enabled: bool,
+    /// Opens Genie on the clipboard history.
+    pub hotkey: String,
+    /// Most entries kept; the oldest go first.
+    pub max_items: usize,
+    /// Entries older than this are dropped.
+    pub keep_days: u32,
+    /// Bundle ids of apps whose copies are never recorded, such as "com.bitwarden.desktop".
+    pub ignore_apps: Vec<String>,
+    /// Skip what apps mark as secret (password managers tag passwords and one-time codes).
+    pub skip_concealed: bool,
+}
+
+impl Default for ClipboardConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            hotkey: "cmd+shift+c".into(),
+            max_items: 10_000,
+            keep_days: 60,
+            ignore_apps: Vec::new(),
+            skip_concealed: false,
+        }
     }
 }
 

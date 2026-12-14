@@ -74,12 +74,14 @@ pub fn full_disk_access() -> bool {
 pub enum Settings {
     KeyboardShortcuts,
     FullDiskAccess,
+    Accessibility,
 }
 
 pub fn open_settings(pane: Settings) {
     let url = match pane {
         Settings::KeyboardShortcuts => "x-apple.systempreferences:com.apple.Keyboard-Settings.extension?Shortcuts",
         Settings::FullDiskAccess => "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles",
+        Settings::Accessibility => "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
     };
     spawn(Command::new("/usr/bin/open").arg(url));
 }

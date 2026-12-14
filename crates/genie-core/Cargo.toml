@@ -10,3 +10,4 @@ fend-core.workspace = true
 nucleo-matcher.workspace = true
 mlua.workspace = true
 serde.workspace = true
+rusqlite.workspace = true

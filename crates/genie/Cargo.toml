@@ -8,3 +8,6 @@ license.workspace = true
 [dependencies]
 genie-core.workspace = true
 rune = { workspace = true, default-features = true }
+objc2.workspace = true
+objc2-foundation = { workspace = true, features = ["NSValue"] }
+objc2-app-kit.workspace = true

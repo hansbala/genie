@@ -15,6 +15,12 @@ pub const MARGIN: f32 = 20.0;
 /// App icon size in points.
 pub const ICON: f32 = 28.0;
 
+/// Width of the clipboard preview pane (and of the image previews loaded for it).
+pub const PREVIEW_W: f32 = 340.0;
+/// Clipboard rows shown at once; the list scrolls with the selection.
+const CLIP_ROWS: usize = 9;
+const CLIP_ROW_H: f32 = 44.0;
+
 const BAR_H: f32 = 56.0;
 const ROW_H: f32 = 40.0;
 const CARD_RADIUS: f32 = 22.0;
@@ -50,7 +56,9 @@ impl Palette {
 pub fn view(s: &Genie, cx: &mut Cx<Genie>) -> El {
     let p = Palette::new(cx);
     let mut root = col().w_full().padding(MARGIN).gap(10.0).child(search_bar(s, &p));
-    if !s.results.is_empty() {
+    if s.in_clipboard() {
+        root = root.child(clipboard(s, &p));
+    } else if !s.results.is_empty() {
         root = root.child(results(s, &p));
     }
     root
@@ -103,16 +111,19 @@ fn mode_chip(name: &str, p: &Palette) -> El {
         .child(text(name.to_owned()).font(CHIP).color(Color::WHITE))
 }
 
-fn results(s: &Genie, p: &Palette) -> El {
-    // (The card's backing is `p.backing`; see `Palette`.)
-    let mut card = col()
-        .key("results")
+/// The glass card results sit on.
+fn card(key: &str, p: &Palette) -> El {
+    col()
+        .key(key.to_owned())
         .w_full()
-        .padding(6.0)
         .radius(CARD_RADIUS)
         .system_material(SystemMaterial::Glass)
         .fill(p.backing)
-        .shadow(10.0, 32.0, Color::srgb(0x000000).alpha(0.22));
+        .shadow(10.0, 32.0, Color::srgb(0x000000).alpha(0.22))
+}
+
+fn results(s: &Genie, p: &Palette) -> El {
+    let mut card = card("results", p).padding(6.0);
     let mut section = "";
     for (i, item) in s.results.iter().enumerate() {
         if item.section != section {
@@ -151,9 +162,135 @@ fn result_row(s: &Genie, i: usize, item: &Item, p: &Palette) -> El {
     r
 }
 
+// ── Clipboard ────────────────────────────────────────────────────────────────────────────────
+
+/// Clipboard history: the entries on the left, the picked one's preview on the right.
+fn clipboard(s: &Genie, p: &Palette) -> El {
+    if s.results.is_empty() {
+        let message = if s.query.text.trim().is_empty() { "Nothing copied yet" } else { "No matches" };
+        return card("clipboard", p).h(120.0).center().child(text(message).font(ROW_TITLE).color(p.secondary));
+    }
+    // Keep the selection in view: a window of rows around it.
+    let n = s.results.len();
+    let start = s.picked.saturating_sub(CLIP_ROWS / 2).min(n.saturating_sub(CLIP_ROWS));
+    let mut list = col().key("clips").w(WIDTH - PREVIEW_W - 1.0).padding(6.0).gap(1.0);
+    for i in start..(start + CLIP_ROWS).min(n) {
+        list = list.child(clip_row(s, i, &s.results[i], p));
+    }
+    let height = (CLIP_ROWS.min(n) as f32 * (CLIP_ROW_H + 1.0) + 12.0).max(220.0);
+    card("clipboard", p)
+        .child(
+            row()
+                .w_full()
+                .h(height)
+                .child(list)
+                .child(el().w(1.0).h_full().fill(p.tertiary.alpha(0.35)))
+                .child(preview(s, height, p)),
+        )
+        .child(hints(p))
+}
+
+fn clip_row(s: &Genie, i: usize, item: &Item, p: &Palette) -> El {
+    let on = i == s.picked;
+    let (fg, fg2) = if on { (Color::WHITE, Color::WHITE.alpha(0.78)) } else { (p.label, p.secondary) };
+    row()
+        .key(item.id.clone())
+        .w_full()
+        .h(CLIP_ROW_H)
+        .px(8.0)
+        .gap(10.0)
+        .radius(ROW_RADIUS)
+        .center_y()
+        .fill(if on { p.accent } else { Color::TRANSPARENT })
+        .child(row_icon(s, &item.icon))
+        .child(
+            // Zero basis + grow: the column takes the row's remaining width, so long titles
+            // end in "…" instead of running into the preview.
+            col()
+                .w(0.0)
+                .grow(1.0)
+                .gap(1.0)
+                .child(text(&item.title).font(ROW_TITLE).color(fg).truncate())
+                .child(text(&item.subtitle).font(TextStyle::new(11.5, 400.0)).color(fg2).truncate()),
+        )
+        .on_press(move |s: &mut Genie, tx: &mut Tx| {
+            s.picked = i;
+            s.activate(tx);
+        })
+}
+
+/// The picked entry in full: the image, or the text as it will paste.
+fn preview(s: &Genie, height: f32, p: &Palette) -> El {
+    const PAD: f32 = 16.0;
+    // What's left for the image or text once the two detail lines are placed.
+    let (body_w, body_h) = (PREVIEW_W - 2.0 * PAD, height - 2.0 * PAD - 52.0);
+    let pane = col().key("preview").w(PREVIEW_W).h_full().padding(PAD).gap(12.0);
+    let Some(clip) = s.picked_clip() else { return pane };
+    let body: El = match (&clip.image, clip.kind) {
+        (Some(path), _) => match s.previews.get(path).filter(|i| i.size().is_some()) {
+            Some(img) => row().size(body_w, body_h).center().child(
+                el().size(body_w, body_h).radius(8.0).clip_rounded(8.0).pixels_fit(img.pixels(), SurfaceFit::Fit),
+            ),
+            None => el().size(body_w, body_h),
+        },
+        (None, genie_core::clipboard::ClipKind::Files) => {
+            let mut files = col().w_full().grow(1.0).gap(6.0);
+            for path in clip.content().lines().take(12) {
+                files = files.child(text(path.to_owned()).font(ROW_SUBTITLE).color(p.label).truncate_middle());
+            }
+            files
+        }
+        _ => {
+            let shown: String = clip.content().chars().take(2_000).collect();
+            let lines = ((body_h / 18.0) as usize).max(1);
+            text(shown).font(TextStyle::new(12.5, 400.0).lh(18.0)).color(p.label).wrap().max_lines(lines).w(body_w).h(body_h)
+        }
+    };
+    let detail = match (clip.kind, clip.size) {
+        (genie_core::clipboard::ClipKind::Image, Some((w, h))) => format!("{w} × {h} pixels"),
+        (genie_core::clipboard::ClipKind::Files, _) => {
+            let n = clip.content().lines().count();
+            if n == 1 { "1 file".into() } else { format!("{n} files") }
+        }
+        _ => {
+            let chars = clip.content().chars().count();
+            let lines = clip.content().lines().count();
+            if lines > 1 { format!("{chars} characters · {lines} lines") } else { format!("{chars} characters") }
+        }
+    };
+    pane.child(body).child(
+        col()
+            .gap(2.0)
+            .child(text(detail).font(TextStyle::new(11.5, 500.0)).color(p.secondary))
+            .child(text(s.results[s.picked].subtitle.clone()).font(TextStyle::new(11.5, 400.0)).color(p.tertiary)),
+    )
+}
+
+/// Keys that work here, along the bottom of the card.
+fn hints(p: &Palette) -> El {
+    let hint = |keys: &str, what: &str| {
+        row()
+            .gap(5.0)
+            .center_y()
+            .child(text(keys.to_owned()).font(TextStyle::new(11.5, 600.0)).color(p.secondary))
+            .child(text(what.to_owned()).font(TextStyle::new(11.5, 400.0)).color(p.tertiary))
+    };
+    row()
+        .key("hints")
+        .w_full()
+        .h(30.0)
+        .px(16.0)
+        .gap(18.0)
+        .center_y()
+        .child(hint("↩", "Paste"))
+        .child(hint("⌘↩", "Copy"))
+        .child(hint("⇧⇧", "Quick Look"))
+        .child(hint("⌘⌫", "Delete"))
+}
+
 fn row_icon(s: &Genie, icon_kind: &Icon) -> El {
     match icon_kind {
-        Icon::File(path) => match s.icons.get(path) {
+        Icon::File(path) | Icon::Image(path) => match s.icons.get(path) {
             Some(img) if img.size().is_some() => el().size(ICON, ICON).pixels_fit(img.pixels(), SurfaceFit::Fit),
             // Still loading: an empty slot keeps rows aligned without flashing a placeholder.
             _ => el().size(ICON, ICON),
@@ -181,6 +318,9 @@ fn symbol_tile(name: &str) -> El {
         "logout" => (&symbols::LOGOUT, 0x8E8E93),
         "warning" => (&symbols::WARNING, 0xFF9F0A),
         "calc" => (&symbols::CALC, 0xFF9F0A),
+        "clipboard" => (&symbols::CLIPBOARD, 0x30B0C7),
+        "trash" => (&symbols::TRASH, 0x8E8E93),
+        "text" => (&symbols::TEXT, 0x8E8E93),
         _ => (&symbols::DOT, 0x8E8E93),
     };
     // Inset like a macOS icon: the tile sits inside the 28-point slot.
@@ -196,9 +336,24 @@ fn symbol_tile(name: &str) -> El {
 fn on_key(s: &mut Genie, ev: &KeyEvent, tx: &mut Tx) -> bool {
     s.other_key();
     let n = s.results.len();
+    let clipboard = s.in_clipboard();
     match ev.key {
-        Key::Down if n > 0 => s.picked = (s.picked + 1) % n,
-        Key::Up if n > 0 => s.picked = (s.picked + n - 1) % n,
+        Key::Down if n > 0 => {
+            s.picked = (s.picked + 1) % n;
+            s.request_icons();
+        }
+        Key::Up if n > 0 => {
+            s.picked = (s.picked + n - 1) % n;
+            s.request_icons();
+        }
+        // Clipboard: ⌘↩ copies without pasting, ⌘⌫ forgets the entry, Esc closes.
+        Key::Enter if ev.mods.cmd && clipboard => {
+            if let Some(id) = s.picked_clip().map(|c| c.id) {
+                s.paste_clip(id, true, tx);
+            }
+        }
+        Key::Backspace if ev.mods.cmd && clipboard => s.delete_picked_clip(),
+        Key::Escape if clipboard => s.hide(tx),
         // In a search mode, Backspace on an empty query and Esc leave the mode first.
         Key::Backspace if s.mode.is_some() && s.query.text.is_empty() => s.exit_mode(),
         Key::Escape if s.mode.is_some() => s.exit_mode(),

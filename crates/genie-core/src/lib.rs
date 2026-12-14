@@ -4,6 +4,7 @@
 //! them. An item never performs its own side effect: it carries an [`Action`] the UI runs. Built-in
 //! providers live in [`providers`]; later they move behind the Lua extension API unchanged.
 
+pub mod clipboard;
 pub mod config;
 mod engine;
 mod fuzzy;

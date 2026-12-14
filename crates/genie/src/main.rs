@@ -3,12 +3,14 @@
 //! An accessory app (no Dock icon) with one launcher panel that a global shortcut toggles, and an
 //! optional menu bar icon. All search logic lives in `genie-core`; this crate is the Rune UI.
 
-// Only `system::lock` may use `unsafe` (one call into a system framework).
+// Only `system::lock` and `pasteboard` may use `unsafe` (calls into system frameworks).
 #![deny(unsafe_code)]
 
 mod actions;
 mod helper;
 mod login;
+#[allow(unsafe_code)]
+mod pasteboard;
 mod symbols;
 mod system;
 mod tray;
@@ -20,6 +22,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use genie_core::clipboard::{Clip, History, NewClip};
 use genie_core::{Action, Engine, Icon, Item, Tier, config};
 use rune::{
     Align, App, AppHandle, AppSpec, DisplayTarget, Image, ImageCache, Mods, OverlayPlacement, QuitResponse,
@@ -40,12 +43,25 @@ const PERMISSION_RESTART_WINDOW: Duration = Duration::from_secs(10 * 60);
 /// Two Shift taps closer than this open Quick Look.
 const DOUBLE_SHIFT: Duration = Duration::from_millis(350);
 
-/// A search mode entered by typing a prefix and a space (`g ` → Google).
+/// A search mode entered by typing a prefix and a space (`g ` → Google, `clip ` → clipboard
+/// history), or by the clipboard hotkey.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mode {
     pub keyword: String,
     pub name: String,
+    pub clipboard: bool,
 }
+
+impl Mode {
+    fn clipboard() -> Self {
+        Self { keyword: CLIP_PREFIX.into(), name: "Clipboard".into(), clipboard: true }
+    }
+}
+
+/// Typing this and a space in the launcher opens the clipboard history.
+const CLIP_PREFIX: &str = "clip";
+/// Most clipboard entries listed for one query.
+const CLIP_RESULTS: usize = 200;
 
 pub struct Genie {
     pub query: TextEdit,
@@ -71,6 +87,13 @@ pub struct Genie {
     /// Until when a quit means "Quit & Reopen" after granting a permission: System Settings
     /// quits Genie so the grant applies, and macOS doesn't reliably reopen menu bar apps.
     restart_expected_until: Option<Instant>,
+    /// Clipboard history (None when turned off or it couldn't open), its settings and hotkey.
+    history: Option<History>,
+    clip_config: config::ClipboardConfig,
+    clip_hotkey_id: Option<ShortcutId>,
+    clip_problem: Option<String>,
+    /// Larger images for the clipboard preview pane, by file.
+    pub previews: HashMap<PathBuf, Image>,
 }
 
 impl Genie {
@@ -98,7 +121,109 @@ impl Genie {
             tray: None,
             welcome,
             restart_expected_until: None,
+            history: None,
+            clip_config: config.config.clipboard.clone(),
+            clip_hotkey_id: None,
+            clip_problem: None,
+            previews: HashMap::new(),
         }
+    }
+
+    /// Open the clipboard history and start watching the clipboard.
+    fn start_clipboard(&mut self) {
+        if !self.clip_config.enabled {
+            return;
+        }
+        let Some(dir) = state_dir() else { return };
+        match History::open(&dir, &self.clip_config) {
+            Ok(history) => self.history = Some(history),
+            Err(err) => {
+                self.clip_problem = Some(format!("Clipboard history couldn't open: {err}"));
+                return;
+            }
+        }
+        let me = self.me.clone();
+        pasteboard::watch(self.clip_config.clone(), move |clip| me.update(move |s: &mut Genie, _| s.copied(clip)));
+        let accel = self.clip_config.hotkey.clone();
+        match accel.parse::<Shortcut>() {
+            Ok(shortcut) => match self.me.register_shortcut(shortcut.clone(), toggle_clipboard) {
+                Ok(id) => self.clip_hotkey_id = Some(id),
+                Err(err) => {
+                    let keys = welcome::caps(&accel).join(" ");
+                    let owner = self.me.shortcut_owner(&shortcut).unwrap_or_else(|| "another app".into());
+                    self.clip_problem = Some(match err {
+                        ShortcutError::Conflict => format!("The clipboard shortcut {keys} is used by {owner}."),
+                        err => format!("The clipboard shortcut {keys} can't be used: {err}"),
+                    });
+                }
+            },
+            Err(err) => self.clip_problem = Some(format!("“{accel}” isn't a shortcut: {err}")),
+        }
+    }
+
+    /// Something was just copied.
+    fn copied(&mut self, clip: NewClip) {
+        let Some(history) = &mut self.history else { return };
+        match history.add(clip) {
+            Ok(true) if self.in_clipboard() && self.me.is_visible() => self.rerun(),
+            Ok(_) => {}
+            Err(err) => eprintln!("genie: clipboard history: {err}"),
+        }
+    }
+
+    pub fn in_clipboard(&self) -> bool {
+        self.mode.as_ref().is_some_and(|m| m.clipboard)
+    }
+
+    /// The clipboard entry the picked row shows.
+    pub fn picked_clip(&self) -> Option<&Clip> {
+        let id = self.results.get(self.picked)?.id.strip_prefix("clip:")?.parse().ok()?;
+        self.history.as_ref()?.get(id)
+    }
+
+    /// Open the launcher on the clipboard history.
+    pub fn show_clipboard(&mut self) {
+        self.mode = Some(Mode::clipboard());
+        self.set_query(String::new());
+        self.picked = 0;
+        self.show();
+    }
+
+    /// Put clip `id` back on the clipboard and (unless `copy_only`) paste it into the app in
+    /// front. Without the Accessibility permission it's only copied, and macOS is asked once.
+    pub fn paste_clip(&mut self, id: i64, copy_only: bool, tx: &mut Tx) {
+        let Some(clip) = self.history.as_ref().and_then(|h| h.get(id)).cloned() else { return };
+        pasteboard::write(clip.kind, clip.content(), clip.image.as_deref());
+        self.hide(tx);
+        if copy_only {
+            return;
+        }
+        if pasteboard::accessibility_trusted() {
+            pasteboard::paste_soon();
+        } else {
+            pasteboard::request_accessibility();
+        }
+    }
+
+    /// ⌘⌫ on a clipboard row: forget it.
+    pub fn delete_picked_clip(&mut self) {
+        let Some(id) = self.picked_clip().map(|c| c.id) else { return };
+        if let Some(history) = &mut self.history
+            && let Err(err) = history.delete(id)
+        {
+            eprintln!("genie: clipboard history: {err}");
+        }
+        self.rerun();
+    }
+
+    pub fn clear_clipboard(&mut self) {
+        if let Some(history) = &mut self.history
+            && let Err(err) = history.clear()
+        {
+            eprintln!("genie: clipboard history: {err}");
+        }
+        self.previews.clear();
+        self.rerun();
     }
 
     /// The user is granting a permission in System Settings; a quit soon after means reopen.
@@ -128,6 +253,7 @@ impl Genie {
             eprintln!("genie: {problem}");
         }
         self.set_menubar(menubar);
+        self.start_clipboard();
     }
 
     /// Switch the global shortcut. On failure the previous one stays.
@@ -190,6 +316,18 @@ impl Genie {
     /// Run the current query again (on every edit, and when background data lands).
     pub fn rerun(&mut self) {
         self.results = match &self.mode {
+            Some(mode) if mode.clipboard => {
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+                match &mut self.history {
+                    Some(history) => history.search(&self.query.text, CLIP_RESULTS).iter().map(|c| c.item(now)).collect(),
+                    None => vec![warning(
+                        "clipboard-off",
+                        "Clipboard history is off",
+                        self.clip_problem.as_deref().unwrap_or("Turn it on with clipboard = { enabled = true } in init.lua"),
+                        Action::EditConfig,
+                    )],
+                }
+            }
             Some(mode) => self.engine.search_mode(&mode.keyword, &self.query.text),
             None => self.engine.search(&self.query.text),
         };
@@ -199,6 +337,9 @@ impl Genie {
             }
             if let Some(problem) = &self.hotkey_problem {
                 self.results.push(warning("hotkey", "Genie's shortcut isn't working — ↩ to fix", problem, Action::ShowWelcome));
+            }
+            if let Some(problem) = &self.clip_problem {
+                self.results.push(warning("clipboard", "Clipboard history isn't working — ↩ to edit init.lua", problem, Action::EditConfig));
             }
         }
         self.picked = self.picked.min(self.results.len().saturating_sub(1));
@@ -210,10 +351,16 @@ impl Genie {
         self.picked = 0;
         if self.mode.is_none()
             && let Some((keyword, rest)) = self.query.text.split_once(' ')
-            && let Some(name) = self.engine.mode_name(keyword)
         {
-            self.mode = Some(Mode { keyword: keyword.to_owned(), name: name.to_owned() });
-            self.set_query(rest.trim_start().to_owned());
+            let mode = if keyword == CLIP_PREFIX {
+                Some(Mode::clipboard())
+            } else {
+                self.engine.mode_name(keyword).map(|name| Mode { keyword: keyword.to_owned(), name: name.to_owned(), clipboard: false })
+            };
+            if let Some(mode) = mode {
+                self.mode = Some(mode);
+                self.set_query(rest.trim_start().to_owned());
+            }
         }
         self.rerun();
     }
@@ -229,14 +376,29 @@ impl Genie {
         self.query.focused = true;
     }
 
-    fn request_icons(&mut self) {
+    pub fn request_icons(&mut self) {
         let Some(cache) = &self.cache else { return };
         for item in &self.results {
-            if let Icon::File(path) = &item.icon
-                && !self.icons.contains_key(path)
-            {
-                self.icons.insert(path.clone(), cache.app_icon(path, view::ICON));
+            match &item.icon {
+                Icon::File(path) if !self.icons.contains_key(path) => {
+                    self.icons.insert(path.clone(), cache.app_icon(path, view::ICON));
+                }
+                Icon::Image(path) if !self.icons.contains_key(path) => {
+                    self.icons.insert(path.clone(), cache.file(path, view::ICON, 2.0));
+                }
+                _ => {}
             }
+        }
+        // The picked image clip, large, for the preview pane (only a few kept).
+        if let Some(path) = self.picked_clip().and_then(|c| c.image.clone())
+            && !self.previews.contains_key(&path)
+            && let Some(cache) = &self.cache
+        {
+            if self.previews.len() > 24 {
+                self.previews.clear();
+            }
+            let image = cache.file(&path, view::PREVIEW_W, 2.0);
+            self.previews.insert(path, image);
         }
     }
 
@@ -265,6 +427,7 @@ impl Genie {
         self.picked = 0;
         self.mode = None;
         self.shift_tap = None;
+        self.previews.clear();
         tx.close_window();
     }
 
@@ -310,7 +473,14 @@ impl Genie {
     }
 
     fn quick_look(&mut self) {
-        let Some(path) = self.results.get(self.picked).and_then(Item::path).map(PathBuf::from) else { return };
+        let clip_path = self.picked_clip().and_then(|c| {
+            c.image.clone().or_else(|| {
+                (c.kind == genie_core::clipboard::ClipKind::Files).then(|| PathBuf::from(c.content().lines().next().unwrap_or("")))
+            })
+        });
+        let Some(path) = clip_path.or_else(|| self.results.get(self.picked).and_then(Item::path).map(PathBuf::from)) else {
+            return;
+        };
         let Some(mut child) = system::quick_look(&path) else { return };
         self.previewing = true;
         let me = self.me.clone();
@@ -341,6 +511,17 @@ fn toggle(s: &mut Genie, tx: &mut Tx) {
     if s.me.is_visible() { s.hide(tx) } else { s.show() }
 }
 
+fn toggle_clipboard(s: &mut Genie, tx: &mut Tx) {
+    if s.me.is_visible() && s.in_clipboard() { s.hide(tx) } else { s.show_clipboard() }
+}
+
+/// `~/Library/Application Support/<bundle id>`: state Genie keeps (not settings).
+pub fn state_dir() -> Option<PathBuf> {
+    let dir = PathBuf::from(std::env::var_os("HOME")?).join("Library/Application Support").join(BUNDLE_ID);
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir)
+}
+
 /// Headless snapshots (`--snap out.png --scene calc`): type a query and wait for icons.
 fn scene(s: &mut Genie, query: &str) {
     s.engine.wait_ready(query);
@@ -368,6 +549,48 @@ fn instance_lock() -> Option<std::fs::File> {
             eprintln!("genie: instance lock: {err}");
             None
         }
+    }
+}
+
+/// Headless snapshot of the clipboard history, with sample entries in a throwaway history.
+fn clipboard_scene(s: &mut Genie) {
+    let dir = std::env::temp_dir().join(format!("genie-clip-scene-{}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::create_dir_all(&dir).ok();
+    let Ok(mut history) = History::open(&dir, &config::ClipboardConfig::default()) else { return };
+    let safari = Some(PathBuf::from("/Applications/Safari.app"));
+    let notes = Some(PathBuf::from("/System/Applications/Notes.app"));
+    let entries = [
+        NewClip { files: vec![PathBuf::from("/Applications/Safari.app")], app_name: "Finder".into(), ..NewClip::default() },
+        NewClip {
+            png: Some(include_bytes!("../../../assets/icon-1024.png").to_vec()),
+            size: Some((1024, 1024)),
+            app_name: "Preview".into(),
+            ..NewClip::default()
+        },
+        NewClip {
+            text: Some("fn main() {\n    println!(\"hello, genie\");\n}\n".into()),
+            app_name: "Notes".into(),
+            app_path: notes.clone(),
+            ..NewClip::default()
+        },
+        NewClip { text: Some("https://github.com/hansbala/genie".into()), app_name: "Safari".into(), app_path: safari, ..NewClip::default() },
+        NewClip { text: Some("Pick up oat milk, lemons and basil on the way home.".into()), app_name: "Notes".into(), app_path: notes, ..NewClip::default() },
+    ];
+    for entry in entries {
+        history.add(entry).ok();
+    }
+    s.history = Some(history);
+    s.connect_icons(Arc::new(|| {}));
+    s.mode = Some(Mode::clipboard());
+    s.set_query(String::new());
+    s.picked = 0;
+    s.rerun();
+    for _ in 0..2 {
+        for icon in s.icons.values().chain(s.previews.values()) {
+            icon.wait().ok();
+        }
+        s.request_icons();
     }
 }
 
@@ -407,6 +630,15 @@ fn main() {
             ("files", |s| scene(s, "genie")),
             ("welcome", |s| scene(s, "welcome")),
             ("google", |s| scene(s, "g ")),
+            ("clipboard", clipboard_scene),
+            ("clipboard-image", |s| {
+                clipboard_scene(s);
+                s.picked = 3;
+                s.request_icons();
+                for icon in s.previews.values() {
+                    icon.wait().ok();
+                }
+            }),
         ],
         // SF Pro, the system UI font.
         families: ("System Font", "ui-monospace"),

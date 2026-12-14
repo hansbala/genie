@@ -4,7 +4,7 @@ members = ["crates/genie-core", "crates/genie"]
 default-members = ["crates/genie"]
 
 [workspace.package]
-version = "0.2.5"
+version = "0.3.0"
 edition = "2024"
 license = "MIT"
 rust-version = "1.99"
@@ -20,6 +20,11 @@ fend-core = "1"
 nucleo-matcher = "0.3"
 mlua = { version = "0.10", features = ["luajit", "vendored", "serialize"] }
 serde = { version = "1", features = ["derive"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
+# Same versions Rune uses, so they're built once.
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["std", "NSArray", "NSData", "NSString", "NSURL", "NSObject", "NSDictionary"] }
+objc2-app-kit = { version = "0.3", features = ["std", "NSPasteboard", "NSRunningApplication", "NSWorkspace", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSGraphicsContext"] }
 
 [patch.crates-io]
 winit = { git = "https://github.com/anomalyco/rune", rev = "5a3712ac3221ab21d86f3d63a8dd45f7cd2fd1c7" }

@@ -48,6 +48,9 @@ pub struct Welcome {
     pub launch_at_login: bool,
     pub menubar: bool,
     pub full_disk_access: bool,
+    /// Accessibility: lets Genie press ⌘V to paste clipboard history into other apps.
+    pub accessibility: bool,
+    clip_hotkey: String,
     /// A setting couldn't be written to init.lua.
     pub error: Option<String>,
     icon: Option<Image>,
@@ -70,6 +73,8 @@ impl Welcome {
             launch_at_login: config.launch_at_login,
             menubar: config.menubar,
             full_disk_access: false,
+            accessibility: false,
+            clip_hotkey: config.clipboard.hotkey.clone(),
             error: None,
             icon: None,
             cache: None,
@@ -107,18 +112,20 @@ impl Welcome {
         std::thread::spawn(move || {
             while watching.load(Ordering::Acquire) {
                 let (spotlight, full_disk) = (system::spotlight_has_cmd_space(), system::full_disk_access());
-                me.update(move |w: &mut Welcome, _| w.observed(spotlight, full_disk));
+                let accessibility = crate::pasteboard::accessibility_trusted();
+                me.update(move |w: &mut Welcome, _| w.observed(spotlight, full_disk, accessibility));
                 std::thread::sleep(Duration::from_secs(1));
             }
         });
     }
 
-    fn observed(&mut self, spotlight_has_cmd_space: bool, full_disk_access: bool) {
+    fn observed(&mut self, spotlight_has_cmd_space: bool, full_disk_access: bool, accessibility: bool) {
         self.spotlight_has_cmd_space = spotlight_has_cmd_space;
-        if full_disk_access && !self.full_disk_access {
+        if (full_disk_access && !self.full_disk_access) || (accessibility && !self.accessibility) {
             self.helper.update(|h: &mut Helper, _| h.hide());
         }
         self.full_disk_access = full_disk_access;
+        self.accessibility = accessibility;
         if self.waiting_for_spotlight && !spotlight_has_cmd_space {
             self.apply_hotkey(CMD_SPACE.to_owned());
         }
@@ -130,6 +137,12 @@ impl Welcome {
         system::open_settings(Settings::FullDiskAccess);
         self.helper.update(|h: &mut Helper, _| h.show());
         self.launcher.update(|g: &mut Genie, _| g.expect_permission_restart());
+    }
+
+    /// Open Accessibility with the "drag Genie in" card. Takes effect without a restart.
+    fn request_accessibility(&mut self) {
+        system::open_settings(Settings::Accessibility);
+        self.helper.update(|h: &mut Helper, _| h.show());
     }
 
     pub fn closed(&mut self) {
@@ -450,10 +463,16 @@ fn status_line(symbol: &str, message: &str, color: Color, p: &Palette) -> El {
 }
 
 fn settings(s: &Welcome, p: &Palette) -> El {
+    let allowed = || text("✓ Allowed").font(BODY_STRONG).color(Color::srgb(0x30D158));
     let full_disk: El = if s.full_disk_access {
-        text("✓ Allowed").font(BODY_STRONG).color(Color::srgb(0x30D158))
+        allowed()
     } else {
         button("full-disk", "Open Settings…", false, p).on_press(|s: &mut Welcome| s.request_full_disk_access())
+    };
+    let accessibility: El = if s.accessibility {
+        allowed()
+    } else {
+        button("accessibility", "Open Settings…", false, p).on_press(|s: &mut Welcome| s.request_accessibility())
     };
     let rows = group(
         vec![
@@ -467,6 +486,12 @@ fn settings(s: &Welcome, p: &Palette) -> El {
                 "Show in menu bar",
                 "Hidden? Search “Welcome to Genie” to get back here.",
                 switch("menubar", s.menubar, p).on_press(|s: &mut Welcome| s.set_menubar(!s.menubar)),
+                p,
+            ),
+            setting_row(
+                "Accessibility",
+                "Lets Genie paste clipboard history into the app you’re using.",
+                accessibility,
                 p,
             ),
             setting_row(
@@ -518,6 +543,7 @@ fn done(s: &Welcome, p: &Palette) -> El {
         .child(group(
             vec![
                 tip(caps(&s.hotkey), "Open Genie", "From anywhere, in any app"),
+                tip(caps(&s.clip_hotkey), "Clipboard history", "Everything you copied — text, images, files"),
                 tip(owned(&["g", "Space"]), "Search Google from Genie", "Type g and a space in Genie — gh, yt, w work too"),
                 tip(owned(&["⇧", "⇧"]), "Quick Look", "Preview the selected file"),
                 tip(owned(&["⌘", "↩"]), "Show in Finder", "Reveal the selected file or folder"),
