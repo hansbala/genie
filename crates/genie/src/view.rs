@@ -33,12 +33,17 @@ struct Palette {
     secondary: Color,
     tertiary: Color,
     accent: Color,
+    /// A frosted wash inside the glass, so text stays readable over busy or bright content
+    /// (Liquid Glass alone shows what's behind it almost unchanged).
+    backing: Color,
 }
 
 impl Palette {
     fn new(cx: &Cx<Genie>) -> Self {
-        let ink = if cx.system_dark() { Color::WHITE } else { Color::srgb(0x000000) };
-        Self { label: ink.alpha(0.88), secondary: ink.alpha(0.55), tertiary: ink.alpha(0.28), accent: cx.accent() }
+        let dark = cx.system_dark();
+        let ink = if dark { Color::WHITE } else { Color::srgb(0x000000) };
+        let backing = if dark { Color::srgb(0x1C1C1E).alpha(0.55) } else { Color::srgb(0xF5F5F7).alpha(0.62) };
+        Self { label: ink.alpha(0.9), secondary: ink.alpha(0.58), tertiary: ink.alpha(0.32), accent: cx.accent(), backing }
     }
 }
 
@@ -76,6 +81,7 @@ fn search_bar(s: &Genie, p: &Palette) -> El {
         .center_y()
         .radius(BAR_H / 2.0)
         .system_material(SystemMaterial::Glass)
+        .fill(p.backing)
         .shadow(8.0, 28.0, Color::srgb(0x000000).alpha(0.22))
         .window_drag()
         .child(icon(&symbols::SEARCH, 20.0).color(p.secondary));
@@ -98,12 +104,14 @@ fn mode_chip(name: &str, p: &Palette) -> El {
 }
 
 fn results(s: &Genie, p: &Palette) -> El {
+    // (The card's backing is `p.backing`; see `Palette`.)
     let mut card = col()
         .key("results")
         .w_full()
         .padding(6.0)
         .radius(CARD_RADIUS)
         .system_material(SystemMaterial::Glass)
+        .fill(p.backing)
         .shadow(10.0, 32.0, Color::srgb(0x000000).alpha(0.22));
     let mut section = "";
     for (i, item) in s.results.iter().enumerate() {
