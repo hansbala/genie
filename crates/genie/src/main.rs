@@ -326,6 +326,25 @@ fn scene(s: &mut Genie, query: &str) {
     }
 }
 
+/// Hold `~/Library/Application Support/<bundle id>/instance.lock` for the life of the process,
+/// or exit if another Genie holds it.
+fn instance_lock() -> Option<std::fs::File> {
+    let dir = std::path::PathBuf::from(std::env::var_os("HOME")?).join("Library/Application Support").join(BUNDLE_ID);
+    std::fs::create_dir_all(&dir).ok()?;
+    let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("instance.lock")).ok()?;
+    match file.try_lock() {
+        Ok(()) => Some(file),
+        Err(std::fs::TryLockError::WouldBlock) => {
+            eprintln!("genie: another Genie is already running");
+            std::process::exit(0);
+        }
+        Err(err) => {
+            eprintln!("genie: instance lock: {err}");
+            None
+        }
+    }
+}
+
 /// Rune's headless tooling (`--snap`, `--tree`, ...) renders without a real launcher session.
 fn headless() -> bool {
     const FLAGS: &[&str] = &["--snap", "--tree", "--script", "--list-scenes", "--trace", "--strip", "--video", "--html"];
@@ -337,8 +356,10 @@ fn main() {
         println!("genie {VERSION}");
         return;
     }
-    // From the app bundle, Launch Services already keeps one copy running; this covers bare
-    // executables (`cargo run`), so two never fight over the hotkey.
+    // One Genie at a time, wherever each copy lives: Launch Services happily runs two bundles
+    // with the same id from different paths (an old build next to the installed app), and only
+    // one of them can own the hotkey. Bare executables (`cargo run`) also go through Rune's check.
+    let _instance = if headless() { None } else { Some(instance_lock()) };
     if !headless() && !rune::single_instance(BUNDLE_ID) {
         eprintln!("genie: already running");
         return;
