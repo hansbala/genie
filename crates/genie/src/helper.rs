@@ -121,7 +121,7 @@ pub fn view(s: &Helper, cx: &mut Cx<Helper>) -> El {
                 .gap(3.0)
                 .child(text("Drag Genie into the list").font(TextStyle::new(15.0, 600.0)).color(ink.alpha(0.9)))
                 .child(
-                    text("Then switch it on. This card closes once access is allowed.")
+                    text("Or click + under the list and choose Genie. Then switch it on.")
                         .font(TextStyle::new(12.0, 400.0))
                         .color(ink.alpha(0.6))
                         .wrap(),
