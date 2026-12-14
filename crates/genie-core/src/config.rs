@@ -21,6 +21,7 @@ pub struct Config {
     /// Most rows the launcher shows.
     pub max_results: usize,
     pub apps: AppsConfig,
+    pub files: FilesConfig,
     pub web: WebConfig,
 }
 
@@ -32,6 +33,7 @@ impl Default for Config {
             launch_at_login: true,
             max_results: 8,
             apps: AppsConfig::default(),
+            files: FilesConfig::default(),
             web: WebConfig::default(),
         }
     }
@@ -46,12 +48,33 @@ pub struct AppsConfig {
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
+pub struct FilesConfig {
+    /// Search files and folders (Spotlight's index).
+    pub enabled: bool,
+    /// Folders to search, recursively.
+    pub dirs: Vec<String>,
+    /// Folder or file names to leave out, anywhere in the path (hidden folders, `node_modules`,
+    /// `target` and `~/Library` are always left out).
+    pub exclude: Vec<String>,
+    /// Most file rows per query.
+    pub max_results: usize,
+}
+
+impl Default for FilesConfig {
+    fn default() -> Self {
+        Self { enabled: true, dirs: vec!["~".into()], exclude: Vec::new(), max_results: 5 }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct WebConfig {
     /// Keyword of the engine used for the "Search the web" fallback row.
     pub default: String,
     /// Keep the built-in engines (g, ddg, gh, yt, w, maps) alongside `engines`.
     pub builtin_engines: bool,
     /// Extra or overriding engines by keyword: `{ rs = { name = "docs.rs", url = "https://docs.rs/releases/search?query=%s" } }`.
+    /// Every keyword is also a prefix: typing it and a space enters that engine's search mode.
     pub engines: BTreeMap<String, SearchEngine>,
 }
 

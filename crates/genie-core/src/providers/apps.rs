@@ -146,7 +146,7 @@ impl Provider for Apps {
         self.rescan();
     }
 
-    fn wait_ready(&mut self) {
+    fn wait_ready(&mut self, _query: &str) {
         *self.list.write().unwrap_or_else(|e| e.into_inner()) = scan(&self.dirs).into();
     }
 }

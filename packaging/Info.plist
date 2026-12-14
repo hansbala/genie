@@ -31,6 +31,9 @@
 	<true/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<!-- Shown when Genie first asks macOS for the Restart / Shut Down / Log Out dialogs. -->
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Genie asks macOS to show its Restart, Shut Down and Log Out dialogs.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>© Hans Bala. MIT License.</string>
 </dict>

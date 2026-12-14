@@ -13,7 +13,7 @@ pub mod providers;
 pub use config::Config;
 pub use engine::{Engine, Notify};
 pub use fuzzy::Fuzzy;
-pub use item::{Action, Icon, Item, Tier};
+pub use item::{Action, Icon, Item, SystemCommand, Tier};
 
 /// What the user typed, as providers see it.
 #[derive(Clone, Copy, Debug)]
@@ -38,6 +38,6 @@ pub trait Provider {
     fn query(&mut self, query: &Query<'_>, out: &mut Vec<Item>);
     /// The launcher is about to show: refresh cheap background state (such as the app list).
     fn refresh(&mut self) {}
-    /// Block until background state is loaded (headless renders and tests).
-    fn wait_ready(&mut self) {}
+    /// Block until background state for `query` is loaded (headless renders and tests).
+    fn wait_ready(&mut self, _query: &str) {}
 }

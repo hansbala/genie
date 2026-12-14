@@ -25,6 +25,7 @@ const QUERY: TextStyle = TextStyle::new(22.0, 400.0);
 const ROW_TITLE: TextStyle = TextStyle::new(14.0, 400.0);
 const ROW_SUBTITLE: TextStyle = TextStyle::new(13.0, 400.0);
 const SECTION: TextStyle = TextStyle::new(11.0, 600.0);
+const CHIP: TextStyle = TextStyle::new(14.0, 500.0);
 
 /// Semantic colours for text on glass, as AppKit's label colours.
 struct Palette {
@@ -51,21 +52,22 @@ pub fn view(s: &Genie, cx: &mut Cx<Genie>) -> El {
 }
 
 fn search_bar(s: &Genie, p: &Palette) -> El {
+    let placeholder = match &s.mode {
+        Some(mode) => format!("Search {}", mode.name),
+        None => "Genie".to_owned(),
+    };
     let field = text_input(&s.query, QUERY.lh(28.0))
         .key("query")
         .label("Search")
         .single_line()
         .grow(1.0)
         .color(p.label)
-        .placeholder("Genie Search", p.tertiary)
+        .placeholder(placeholder, p.tertiary)
         .on_edit(|s: &mut Genie| &mut s.query)
         .on_input_key(on_key)
-        .on_input_change(|s: &mut Genie, _| {
-            s.picked = 0;
-            s.rerun();
-        })
+        .on_input_change(|s: &mut Genie, _| s.query_changed())
         .on_submit(|s: &mut Genie, tx: &mut Tx| s.activate(tx));
-    row()
+    let mut bar = row()
         .key("bar")
         .w_full()
         .h(BAR_H)
@@ -75,8 +77,23 @@ fn search_bar(s: &Genie, p: &Palette) -> El {
         .radius(BAR_H / 2.0)
         .system_material(SystemMaterial::Glass)
         .window_drag()
-        .child(icon(&symbols::SEARCH, 20.0).color(p.secondary))
-        .child(field)
+        .child(icon(&symbols::SEARCH, 20.0).color(p.secondary));
+    if let Some(mode) = &s.mode {
+        bar = bar.child(mode_chip(&mode.name, p));
+    }
+    bar.child(field)
+}
+
+/// The search mode's name in an accent capsule, before the query: "Google │ rune ui".
+fn mode_chip(name: &str, p: &Palette) -> El {
+    row()
+        .key("mode")
+        .h(28.0)
+        .px(12.0)
+        .radius(14.0)
+        .center_y()
+        .fill(p.accent)
+        .child(text(name.to_owned()).font(CHIP).color(Color::WHITE))
 }
 
 fn results(s: &Genie, p: &Palette) -> El {
@@ -138,12 +155,19 @@ fn row_icon(s: &Genie, icon_kind: &Icon) -> El {
 
 /// A white symbol on a coloured rounded square, as System Settings draws its panes.
 fn symbol_tile(name: &str) -> El {
+    // Apple's system colours, as System Settings tints its panes.
     let (art, tint) = match name {
         "globe" => (&symbols::GLOBE, 0x0A84FF),
         "link" => (&symbols::LINK, 0x0A84FF),
         "gear" => (&symbols::GEAR, 0x8E8E93),
         "reload" => (&symbols::RELOAD, 0x30D158),
+        "quit" => (&symbols::QUIT, 0x8E8E93),
+        "lock" => (&symbols::LOCK, 0x5E5CE6),
+        "display" => (&symbols::DISPLAY, 0x64D2FF),
+        "moon" => (&symbols::MOON, 0x5E5CE6),
+        "restart" => (&symbols::RESTART, 0xFF9F0A),
         "power" => (&symbols::POWER, 0xFF453A),
+        "logout" => (&symbols::LOGOUT, 0x8E8E93),
         "warning" => (&symbols::WARNING, 0xFF9F0A),
         "calc" => (&symbols::CALC, 0xFF9F0A),
         _ => (&symbols::DOT, 0x8E8E93),
@@ -159,11 +183,16 @@ fn symbol_tile(name: &str) -> El {
 }
 
 fn on_key(s: &mut Genie, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    s.other_key();
     let n = s.results.len();
     match ev.key {
         Key::Down if n > 0 => s.picked = (s.picked + 1) % n,
         Key::Up if n > 0 => s.picked = (s.picked + n - 1) % n,
+        // In a search mode, Backspace on an empty query and Esc leave the mode first.
+        Key::Backspace if s.mode.is_some() && s.query.text.is_empty() => s.exit_mode(),
+        Key::Escape if s.mode.is_some() => s.exit_mode(),
         Key::Escape => s.hide(tx),
+        Key::Enter if ev.mods.cmd => s.reveal(tx),
         Key::Command(c @ '1'..='9') => {
             let i = c as usize - '1' as usize;
             if i < n {

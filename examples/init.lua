@@ -21,14 +21,28 @@ genie.setup {
     dirs = {},
   },
 
+  -- Files and folders, from Spotlight's index. ↩ opens (folders open in Finder),
+  -- ⌘↩ reveals in Finder, double-tap ⇧ previews with Quick Look.
+  files = {
+    enabled = true,
+    dirs = { "~" },
+    -- Folder or file names to leave out anywhere in a path. Hidden folders, ~/Library,
+    -- node_modules, target, build, dist, Pods and DerivedData are always left out.
+    exclude = {},
+    max_results = 5,
+  },
+
+  -- Search engines. Each keyword is also a prefix: type "g" and a space to enter Google mode,
+  -- then everything you type searches Google. Backspace on an empty query or Esc leaves it.
   web = {
     -- Keyword of the engine for the "Search … for" row under every query.
     default = "g",
     -- Built in: g (Google), ddg, gh (GitHub), yt, w (Wikipedia), maps.
     builtin_engines = true,
-    -- Type "rs serde" to search docs.rs. %s is replaced with the search terms.
+    -- Add your own prefixes. %s is replaced with the search terms.
     engines = {
       rs = { name = "docs.rs", url = "https://docs.rs/releases/search?query=%s" },
+      npm = { name = "npm", url = "https://www.npmjs.com/search?q=%s" },
     },
   },
 }

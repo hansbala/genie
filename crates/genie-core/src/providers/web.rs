@@ -24,6 +24,20 @@ impl Web {
         Self { engines, default: config.default.clone() }
     }
 
+    /// The engine's display name if `keyword` is one of its prefixes.
+    pub fn mode_name(&self, keyword: &str) -> Option<&str> {
+        self.engines.get(keyword).map(|e| e.name.as_str())
+    }
+
+    /// The one row a search mode shows: search `keyword`'s engine for `terms`.
+    pub fn mode_items(&self, keyword: &str, terms: &str) -> Vec<Item> {
+        let terms = terms.trim();
+        match self.engines.get(keyword) {
+            Some(engine) if !terms.is_empty() => vec![self.item(keyword, engine, terms, Tier::Intent)],
+            _ => Vec::new(),
+        }
+    }
+
     fn item(&self, keyword: &str, engine: &SearchEngine, terms: &str, tier: Tier) -> Item {
         Item {
             id: format!("web:{keyword}"),

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use crate::providers::{apps::Apps, calc::Calc, system::System, web::Web};
-use crate::{Config, Item, Provider, Query};
+use crate::providers::{apps::Apps, calc::Calc, files::Files, system::System, web::Web};
+use crate::{Config, Item, Provider, Query, Tier};
 
 /// Called from any thread when a provider's data changed in the background and the current query
 /// should run again (for example once the app list is scanned).
@@ -10,6 +10,8 @@ pub type Notify = Arc<dyn Fn() + Send + Sync>;
 /// Runs a query through every provider and ranks the results.
 pub struct Engine {
     providers: Vec<Box<dyn Provider>>,
+    /// Kept apart from `providers` for search modes (`g ` → Google).
+    web: Web,
     max_results: usize,
     scratch: Vec<Item>,
 }
@@ -18,14 +20,14 @@ impl Engine {
     pub fn new(config: &Config, notify: Notify) -> Self {
         let providers: Vec<Box<dyn Provider>> = vec![
             Box::new(Calc::default()),
-            Box::new(Apps::new(&config.apps, notify)),
+            Box::new(Apps::new(&config.apps, notify.clone())),
             Box::new(System::default()),
-            Box::new(Web::new(&config.web)),
+            Box::new(Files::new(&config.files, notify)),
         ];
-        Self { providers, max_results: config.max_results.max(1), scratch: Vec::new() }
+        Self { providers, web: Web::new(&config.web), max_results: config.max_results.max(1), scratch: Vec::new() }
     }
 
-    /// Results for `raw`, best first. An empty query has no results.
+    /// Results for `raw`, best first and grouped by section. An empty query has no results.
     pub fn search(&mut self, raw: &str) -> Vec<Item> {
         let query = Query::new(raw);
         if query.text.is_empty() {
@@ -35,16 +37,30 @@ impl Engine {
         for provider in &mut self.providers {
             provider.query(&query, &mut self.scratch);
         }
+        self.web.query(&query, &mut self.scratch);
         // Stable: providers listed first win ties.
         self.scratch.sort_by(|a, b| b.tier.cmp(&a.tier).then(b.score.cmp(&a.score)));
-        self.scratch.truncate(self.max_results);
+        // Fallbacks ("Search Google for …") sort last but always keep their rows.
+        let fallbacks = self.scratch.iter().filter(|i| i.tier == Tier::Fallback).count().min(self.max_results);
+        let matches = self.scratch.len() - fallbacks;
+        self.scratch.drain(matches.min(self.max_results - fallbacks)..matches);
         group_by_section(&self.scratch)
     }
 
-    /// Block until every provider's background data is loaded.
-    pub fn wait_ready(&mut self) {
+    /// The display name of the search mode `keyword` starts (`"g"` → `"Google"`), if any.
+    pub fn mode_name(&self, keyword: &str) -> Option<&str> {
+        self.web.mode_name(keyword)
+    }
+
+    /// Results inside a search mode: only that engine.
+    pub fn search_mode(&self, keyword: &str, raw: &str) -> Vec<Item> {
+        self.web.mode_items(keyword, raw)
+    }
+
+    /// Block until every provider's background data for `raw` is loaded.
+    pub fn wait_ready(&mut self, raw: &str) {
         for provider in &mut self.providers {
-            provider.wait_ready();
+            provider.wait_ready(raw);
         }
     }
 
@@ -71,7 +87,7 @@ fn group_by_section(ranked: &[Item]) -> Vec<Item> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Action, Icon, Tier};
+    use crate::{Action, Icon};
 
     fn item(id: &str, section: &'static str) -> Item {
         Item {
@@ -95,10 +111,35 @@ mod tests {
 
     #[test]
     fn a_sum_ranks_first_and_the_web_last() {
-        let mut engine = Engine::new(&Config::default(), Arc::new(|| {}));
-        engine.wait_ready();
+        let mut config = Config::default();
+        config.files.enabled = false;
+        let mut engine = Engine::new(&config, Arc::new(|| {}));
+        engine.wait_ready("2+2");
         let sections: Vec<_> = engine.search("2+2").into_iter().map(|i| i.section).collect();
         assert_eq!(sections.first(), Some(&"Calculator"));
         assert_eq!(sections.last(), Some(&"Web"));
+    }
+
+    #[test]
+    fn the_web_fallback_survives_a_full_list() {
+        let mut config = Config::default();
+        config.files.enabled = false;
+        config.max_results = 2;
+        let mut engine = Engine::new(&config, Arc::new(|| {}));
+        engine.wait_ready("a");
+        let results = engine.search("a");
+        assert_eq!(results.len(), 2);
+        assert_eq!(results.last().map(|i| i.section), Some("Web"));
+    }
+
+    #[test]
+    fn engine_keywords_are_modes() {
+        let engine = Engine::new(&Config::default(), Arc::new(|| {}));
+        assert_eq!(engine.mode_name("g"), Some("Google"));
+        assert_eq!(engine.mode_name("nope"), None);
+        let items = engine.search_mode("gh", "rune");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].action, Action::OpenUrl("https://github.com/search?q=rune".into()));
+        assert!(engine.search_mode("g", "  ").is_empty());
     }
 }

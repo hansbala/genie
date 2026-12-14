@@ -4,6 +4,8 @@ use std::path::Path;
 use std::process::Command;
 
 use genie_core::{Action, config};
+
+use crate::system::{self, spawn};
 use rune::Tx;
 
 use crate::Genie;
@@ -20,6 +22,7 @@ pub fn run(s: &mut Genie, tx: &mut Tx, action: Action) {
         Action::EditConfig => edit_config(),
         Action::ReloadConfig => return tx.relaunch(),
         Action::Quit => return tx.quit(),
+        Action::System(command) => system::run(command),
     }
     s.hide(tx);
 }
@@ -45,14 +48,4 @@ pub fn edit_config() {
         }
         spawn(Command::new("/usr/bin/open").arg("-t").arg(&path));
     });
-}
-
-/// Start `command` and reap it off the UI thread.
-fn spawn(command: &mut Command) {
-    match command.spawn() {
-        Ok(mut child) => {
-            std::thread::spawn(move || child.wait());
-        }
-        Err(err) => eprintln!("genie: {command:?} failed: {err}"),
-    }
 }

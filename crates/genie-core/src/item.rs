@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// One row in the results list.
 #[derive(Clone, Debug, PartialEq)]
@@ -38,6 +38,29 @@ pub enum Action {
     EditConfig,
     ReloadConfig,
     Quit,
+    System(SystemCommand),
+}
+
+/// macOS session and power commands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SystemCommand {
+    LockScreen,
+    ScreenSaver,
+    Sleep,
+    /// These three show macOS's own confirmation dialog.
+    Restart,
+    ShutDown,
+    LogOut,
+}
+
+impl Item {
+    /// The file or folder this item opens, for Quick Look and "Reveal in Finder".
+    pub fn path(&self) -> Option<&Path> {
+        match &self.action {
+            Action::Open(path) => Some(path),
+            _ => None,
+        }
+    }
 }
 
 /// Coarse ranking bucket; [`Item::score`] orders items inside one.
