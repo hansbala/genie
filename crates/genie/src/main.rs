@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 
 use genie_core::{Action, Engine, Icon, Item, Tier, config};
 use rune::{
-    Align, App, AppHandle, AppSpec, DisplayTarget, Image, ImageCache, Mods, OverlayPlacement,
+    Align, App, AppHandle, AppSpec, DisplayTarget, Image, ImageCache, Mods, OverlayPlacement, QuitResponse,
     ResizeAnchor, RunOptions, ScreenEdge, Shortcut, ShortcutError, ShortcutId, TextEdit, Titlebar, Tray,
     Tx, Waker, WindowOptions, WindowSpec,
 };
@@ -35,6 +35,8 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Distance from the top of the screen to the search bar, in points.
 const TOP_MARGIN: f32 = 200.0;
+/// How long after opening a privacy pane a quit is taken as System Settings' "Quit & Reopen".
+const PERMISSION_RESTART_WINDOW: Duration = Duration::from_secs(10 * 60);
 /// Two Shift taps closer than this open Quick Look.
 const DOUBLE_SHIFT: Duration = Duration::from_millis(350);
 
@@ -66,6 +68,9 @@ pub struct Genie {
     hotkey_problem: Option<String>,
     tray: Option<Tray>,
     welcome: AppHandle<Welcome>,
+    /// Until when a quit means "Quit & Reopen" after granting a permission: System Settings
+    /// quits Genie so the grant applies, and macOS doesn't reliably reopen menu bar apps.
+    restart_expected_until: Option<Instant>,
 }
 
 impl Genie {
@@ -92,11 +97,32 @@ impl Genie {
             hotkey_problem: None,
             tray: None,
             welcome,
+            restart_expected_until: None,
+        }
+    }
+
+    /// The user is granting a permission in System Settings; a quit soon after means reopen.
+    pub fn expect_permission_restart(&mut self) {
+        self.restart_expected_until = Some(Instant::now() + PERMISSION_RESTART_WINDOW);
+    }
+
+    fn quit_requested(&mut self, tx: &mut Tx) -> QuitResponse {
+        match self.restart_expected_until.take() {
+            Some(until) if Instant::now() < until => {
+                welcome::resume_after_restart();
+                tx.relaunch();
+                QuitResponse::Defer
+            }
+            _ => QuitResponse::Quit,
         }
     }
 
     /// Register the configured hotkey and menu bar icon once the app runs.
     fn start(&mut self, menubar: bool) {
+        // Debug builds only: arm the permission restart at launch, to test "Quit & Reopen".
+        if cfg!(debug_assertions) && std::env::var_os("GENIE_TEST_EXPECT_RESTART").is_some() {
+            self.expect_permission_restart();
+        }
         let accel = self.hotkey.clone();
         if let Err(problem) = self.set_hotkey(&accel) {
             eprintln!("genie: {problem}");
@@ -404,7 +430,9 @@ fn main() {
     if !headless() {
         login::sync(loaded.config.launch_at_login);
     }
-    let first_run = !welcome::welcomed();
+    // Reopened after "Quit & Reopen" (granting Full Disk Access): continue where the user was.
+    let resume = if headless() { None } else { welcome::take_resume() };
+    let first_run = !welcome::welcomed() || resume.is_some();
 
     let launcher = App::new(spec);
     let mut welcome = App::new(welcome_spec);
@@ -423,6 +451,7 @@ fn main() {
         .fit_content_height()
         .resize_anchor(ResizeAnchor::Top)
         .on_modifiers(|s, mods, _| s.modifiers_changed(mods))
+        .on_quit_request(Genie::quit_requested)
         .on_focus(|s, focused, tx| {
             if !focused && !s.previewing {
                 s.hide(tx);
@@ -432,6 +461,9 @@ fn main() {
     let mut welcome = welcome
         .init(move || {
             let mut w = Welcome::new(launcher_for_welcome, helper_handle, me, &config);
+            if let Some(step) = resume {
+                w.step = step;
+            }
             if first_run && !headless() {
                 w.watch();
             }

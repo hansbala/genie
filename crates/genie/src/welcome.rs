@@ -121,10 +121,12 @@ impl Welcome {
         }
     }
 
-    /// Open Full Disk Access with the "drag Genie in" card beside it.
+    /// Open Full Disk Access with the "drag Genie in" card beside it. Granting it makes System
+    /// Settings offer "Quit & Reopen"; Genie takes that quit as a restart.
     fn request_full_disk_access(&mut self) {
         system::open_settings(Settings::FullDiskAccess);
         self.helper.update(|h: &mut Helper, _| h.show());
+        self.launcher.update(|g: &mut Genie, _| g.expect_permission_restart());
     }
 
     pub fn closed(&mut self) {
@@ -213,8 +215,31 @@ fn mark_welcomed() {
 }
 
 fn marker() -> Option<PathBuf> {
+    state_file("welcomed")
+}
+
+fn state_file(name: &str) -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
-    Some(PathBuf::from(home).join("Library/Application Support").join(crate::BUNDLE_ID).join("welcomed"))
+    Some(PathBuf::from(home).join("Library/Application Support").join(crate::BUNDLE_ID).join(name))
+}
+
+/// The settings step, where the user granted Full Disk Access.
+const RESUME_STEP: usize = 2;
+
+/// Before restarting for a permission: reopen the welcome window on the settings step.
+pub fn resume_after_restart() {
+    if let Some(path) = state_file("resume-welcome") {
+        let written = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&path, ""));
+        if let Err(err) = written {
+            eprintln!("genie: {}: {err}", path.display());
+        }
+    }
+}
+
+/// The step to reopen the welcome window on after a permission restart, once.
+pub fn take_resume() -> Option<usize> {
+    let path = state_file("resume-welcome")?;
+    std::fs::remove_file(path).ok().map(|()| RESUME_STEP)
 }
 
 /// Headless snapshots: show `step` with the icon loaded.
