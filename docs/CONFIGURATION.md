@@ -80,7 +80,7 @@ then one key: a letter or digit, `space`, `enter`, `tab`, `escape`, `backspace`,
 | `emoji.prefix` | text | `":"` | Opens the emoji picker. A symbol works on its own (`:fire`); a word needs a space (`em fire`). |
 | `emoji.skin_tone` | text | `"default"` | `"default"`, `"light"`, `"medium-light"`, `"medium"`, `"medium-dark"` or `"dark"`. |
 | `emoji.hotkey` | shortcut | `""` | Opens the emoji picker. `"ctrl+cmd+space"` takes over from macOS's Emoji & Symbols viewer. |
-| `golinks` | path, or list of paths | `"~/.config/genie/golinks.lua"` | Go links files (below). With a list, the first is where new links are saved; missing files are skipped. |
+| `golinks` | path or URL, or a list of them | `"~/.config/genie/golinks.lua"` | Go links files, and Tailscale golink servers (`"http://go"`) (below). New links are saved to the first file listed; missing files are skipped. |
 
 ### Window commands
 
@@ -146,6 +146,27 @@ return {
 - **Saving**: the form writes one line per link into the first `golinks` file, sorted, keeping your
   comments, other entries and functions. Links written as functions are edited by hand.
 - **Later files win**: with several files, a name in a later one overrides an earlier one.
+
+### Tailscale golink
+
+If your tailnet runs [golink](https://github.com/tailscale/golink), list it in `golinks` and its
+links show up in Genie beside yours, with full search (names, owners, targets):
+
+```lua
+genie.setup { golinks = { "http://go", "~/workspace/dotfiles-private/golinks.lua" } }
+```
+
+- Genie reads the server's `/.export` in the background (when it starts, and when you open it if
+  the copy is over 5 minutes old) and keeps a copy, so team links stay searchable off the tailnet.
+- Team links open through the server (`http://go/prs/bradfitz`), so its Go templates, `.User`
+  and query parameters work exactly as in a browser. Typing arguments shows the URL the server
+  redirects to; ⌘↩ copies that URL.
+- They're listed under **Tailscale**. ⌘E opens a link's page on golink, where golink's owner rules
+  decide who may edit it. New links still go to your first file.
+- Order matters as with files: here your own `golinks.lua` comes last, so its links win over the
+  team's when names clash. A name Genie doesn't know offers "Open on http://go", in case it's
+  newer than Genie's copy.
+- Any golink address works, such as `"https://go.example.ts.net"`.
 
 ## Permissions
 

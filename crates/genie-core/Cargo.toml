@@ -11,3 +11,4 @@ nucleo-matcher.workspace = true
 mlua.workspace = true
 serde.workspace = true
 rusqlite.workspace = true
+serde_json.workspace = true

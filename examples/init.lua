@@ -52,6 +52,8 @@ genie.setup {
   -- Go links: type go/ in Genie. Links live in their own Lua file (or a list of files; the first
   -- is where Create Go Link saves), so private ones can stay out of public dotfiles.
   -- golinks = "~/.config/genie/golinks.lua",
+  -- A Tailscale golink server can be listed too, and its links are searchable beside yours:
+  -- golinks = { "http://go", "~/workspace/dotfiles-private/golinks.lua" },
 
   -- Emoji picker: type the prefix (":fire", ":+1") and pick from the grid. ↩ pastes, ⌘↩ copies,
   -- ⌥↩ pastes the :shortcode:. A word as prefix needs a space after it ("em fire").

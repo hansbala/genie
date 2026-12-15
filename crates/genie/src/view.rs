@@ -7,7 +7,7 @@ use rune::{
     text_input,
 };
 
-use crate::{Genie, symbols};
+use crate::{Genie, golink_ui, symbols};
 
 pub const WIDTH: f32 = 680.0;
 /// Room around the glass for its shadow; transparent, so clicks there fall through.
@@ -159,9 +159,13 @@ fn results(s: &Genie, p: &Palette) -> El {
         if let Some(status) = &s.status {
             card = card.child(row().h(30.0).px(10.0).center_y().child(text(status.clone()).font(ROW_SUBTITLE).color(p.secondary)));
         }
-        let creating = s.results.get(s.picked).is_some_and(|i| matches!(i.action, Action::CreateGoLink(_)));
+        let picked = s.results.get(s.picked);
+        let creating = picked.is_some_and(|i| matches!(i.action, Action::CreateGoLink(_)));
+        let team = picked.is_some_and(|i| i.section == "Tailscale");
         card = card.child(if creating {
             hint_row(&[("↩", "Create"), ("Esc", "Close")], p)
+        } else if team {
+            hint_row(&[("↩", "Open"), ("⌘↩", "Copy URL"), ("⇥", "Add arguments"), ("⌘E", "Edit on golink")], p)
         } else {
             hint_row(&[("↩", "Open"), ("⌘↩", "Copy URL"), ("⇥", "Add arguments"), ("⌘E", "Edit"), ("⌘⌫", "Delete")], p)
         });
@@ -570,6 +574,12 @@ fn on_key(s: &mut Genie, ev: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Backspace if ev.mods.cmd && s.in_golinks() => s.delete_picked_golink(),
         Key::Enter if ev.mods.cmd && s.in_golinks() => {
             if let Some(Action::OpenUrl(url)) = s.results.get(s.picked).map(|i| i.action.clone()) {
+                // A server's link: its final URL if the server answered, else the go/ URL
+                // (which redirects there anyway).
+                let url = match &s.golink_preview {
+                    Some(golink_ui::Preview { url: asked, target: Some(target) }) if *asked == url => target.clone(),
+                    _ => url,
+                };
                 s.paste_text(&url, true, tx);
             }
         }

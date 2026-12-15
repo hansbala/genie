@@ -46,7 +46,8 @@ you're typing, and your recent ones come first.
 
 **Go links.** `go/prs`, `go/logs`, `go/standup`: short names for long URLs, with arguments
 (`go/prs/bradfitz`). Kept in a Lua file you control, so private links can stay private.
-**Create Go Link** fills in the URL from your browser.
+**Create Go Link** fills in the URL from your browser, and a Tailscale
+[golink](https://github.com/tailscale/golink) server's links show up beside yours.
 
 **Search the web.** Type `g` and a space for Google, `gh` for GitHub, `yt` for YouTube, `w` for
 Wikipedia, or add your own.

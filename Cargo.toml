@@ -4,7 +4,7 @@ members = ["crates/genie-core", "crates/genie"]
 default-members = ["crates/genie"]
 
 [workspace.package]
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 license = "MIT"
 rust-version = "1.99"
@@ -21,6 +21,7 @@ nucleo-matcher = "0.3"
 mlua = { version = "0.10", features = ["luajit", "vendored", "serialize"] }
 serde = { version = "1", features = ["derive"] }
 rusqlite = { version = "0.44", features = ["bundled"] }
+serde_json = "1"
 # Same versions Rune uses, so they're built once.
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", features = ["std", "NSArray", "NSData", "NSString", "NSURL", "NSObject", "NSDictionary", "NSGeometry", "NSEnumerator"] }

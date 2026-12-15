@@ -10,6 +10,10 @@
 //! }
 //! ```
 //!
+//! The `golinks` setting can also name a Tailscale golink server (`"http://go"`): its links are
+//! listed and searched beside yours (from a cached copy of its `/.export`), and open through the
+//! server, which expands its own Go templates exactly as in a browser.
+//!
 //! Names ignore case and dashes (`go/Eng-Handbook` is `go/enghandbook`) and may have `/`; the
 //! longest name that starts the input wins, and what's left becomes the link's arguments:
 //! `{path}` (path-escaped), `{query}` (query-escaped), `{1}`, `{2}`… (single segments), each with
@@ -30,8 +34,37 @@ pub struct GoLink {
     /// What the link resolves through (a template, or a Lua function).
     pub target: Target,
     pub notes: String,
-    /// The file it came from.
+    /// The file it came from (empty for a server's links).
     pub file: PathBuf,
+    /// The golink server it came from (`http://go`), if it isn't from a file.
+    pub server: Option<String>,
+    /// Who made it, for a server's links (`amelie@example.com`).
+    pub owner: String,
+}
+
+/// A link as a golink server's `/.export` lists it.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub struct RemoteLink {
+    #[serde(rename = "Short")]
+    pub short: String,
+    #[serde(rename = "Long")]
+    pub long: String,
+    #[serde(rename = "Owner", default)]
+    pub owner: String,
+}
+
+/// One entry of the `golinks` setting: a file, or a golink server.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Source {
+    File(PathBuf),
+    Server(String),
+}
+
+/// A golink server's links, as last fetched.
+#[derive(Debug, Default)]
+struct ServerLinks {
+    links: Vec<RemoteLink>,
+    fetched: Option<SystemTime>,
 }
 
 #[derive(Debug)]
@@ -55,13 +88,19 @@ impl GoLink {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Resolved {
     Found { name: String, url: String },
+    /// A golink server's link: open `url` (the server redirects, expanding its template).
+    Server { name: String, url: String },
     /// No such link; the closest names, best first.
     Missing { name: String, suggestions: Vec<String> },
 }
 
 pub struct GoLinks {
     lua: Lua,
+    sources: Vec<Source>,
     files: Vec<PathBuf>,
+    /// Each server's links, by base URL; kept on disk in `cache_dir` for offline use.
+    servers: std::collections::HashMap<String, ServerLinks>,
+    cache_dir: Option<PathBuf>,
     links: Vec<GoLink>,
     /// Modification times the links were read at, to reload when a file changes.
     read_at: Vec<Option<SystemTime>>,
@@ -76,16 +115,69 @@ pub fn normalize(name: &str) -> String {
 impl GoLinks {
     /// Links from `files` (later files override earlier ones with the same name). Missing files
     /// are fine; broken ones are reported in [`Self::errors`] and skipped.
-    pub fn load(files: &[String]) -> Self {
+    pub fn load(entries: &[String]) -> Self {
+        Self::load_cached(entries, None)
+    }
+
+    /// Like [`Self::load`], keeping golink servers' links in `cache_dir` between runs.
+    pub fn load_cached(entries: &[String], cache_dir: Option<PathBuf>) -> Self {
+        let sources: Vec<Source> = entries
+            .iter()
+            .map(|e| match server_url(e) {
+                Some(url) => Source::Server(url),
+                None => Source::File(expand_tilde(e)),
+            })
+            .collect();
+        let files = sources.iter().filter_map(|s| if let Source::File(f) = s { Some(f.clone()) } else { None }).collect();
+        let mut servers = std::collections::HashMap::new();
+        for source in &sources {
+            if let Source::Server(url) = source {
+                let cached = cache_dir.as_deref().map(|d| read_cache(&cache_file(d, url))).unwrap_or_default();
+                servers.insert(url.clone(), ServerLinks { links: cached, fetched: None });
+            }
+        }
         let mut store = Self {
             lua: new_lua(),
-            files: files.iter().map(|f| expand_tilde(f)).collect(),
+            sources,
+            files,
+            servers,
+            cache_dir,
             links: Vec::new(),
             read_at: Vec::new(),
             errors: Vec::new(),
         };
         store.reload();
         store
+    }
+
+    /// golink servers in the `golinks` setting whose links are older than `max_age` (or never
+    /// fetched this run), to refresh in the background with [`fetch_server`].
+    pub fn stale_servers(&self, max_age: std::time::Duration) -> Vec<String> {
+        self.servers
+            .iter()
+            .filter(|(_, s)| s.fetched.is_none_or(|t| t.elapsed().map_or(true, |age| age > max_age)))
+            .map(|(url, _)| url.clone())
+            .collect()
+    }
+
+    pub fn has_servers(&self) -> bool {
+        !self.servers.is_empty()
+    }
+
+    /// A server's links just fetched: keep them (and on disk), and list them.
+    pub fn set_server_links(&mut self, server: &str, links: Vec<RemoteLink>) {
+        if let Some(dir) = &self.cache_dir {
+            write_cache(&cache_file(dir, server), &links);
+        }
+        self.servers.insert(server.to_owned(), ServerLinks { links, fetched: Some(SystemTime::now()) });
+        self.reload();
+    }
+
+    /// A fetch failed: try again later, keeping the cached links.
+    pub fn server_failed(&mut self, server: &str) {
+        if let Some(s) = self.servers.get_mut(server) {
+            s.fetched = Some(SystemTime::now());
+        }
     }
 
     /// The file new links are saved to (the first one listed).
@@ -116,7 +208,27 @@ impl GoLinks {
         self.links.clear();
         self.errors.clear();
         self.read_at = self.files.iter().map(|f| mtime(f)).collect();
-        for file in self.files.clone() {
+        // In the order the setting lists them, so a later file or server overrides an earlier one.
+        for entry in self.sources.clone() {
+            let file = match entry {
+                Source::File(file) => file,
+                Source::Server(server) => {
+                    let links = self.servers.get(&server).map(|s| s.links.clone()).unwrap_or_default();
+                    for link in links {
+                        let key = normalize(&link.short);
+                        self.links.retain(|l| normalize(&l.name) != key);
+                        self.links.push(GoLink {
+                            name: link.short,
+                            target: Target::Template(link.long),
+                            notes: String::new(),
+                            file: PathBuf::new(),
+                            server: Some(server.clone()),
+                            owner: link.owner,
+                        });
+                    }
+                    continue;
+                }
+            };
             let source = match std::fs::read_to_string(&file) {
                 Ok(source) => source,
                 Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
@@ -152,7 +264,7 @@ impl GoLinks {
             // A later file overrides an earlier one.
             let key = normalize(&name);
             self.links.retain(|l| normalize(&l.name) != key);
-            self.links.push(GoLink { name, target, notes, file: file.to_owned() });
+            self.links.push(GoLink { name, target, notes, file: file.to_owned(), server: None, owner: String::new() });
         }
         Ok(())
     }
@@ -172,6 +284,15 @@ impl GoLinks {
             let name = segments[..take].join("/");
             let Some(link) = self.get(&name) else { continue };
             let rest: Vec<&str> = segments[take..].iter().copied().filter(|s| !s.is_empty()).collect();
+            // A server's link opens through the server, which knows its templates.
+            if let Some(server) = &link.server {
+                let mut url = format!("{server}/{}", link.name);
+                for part in &rest {
+                    url.push('/');
+                    url.push_str(&escape_path(part));
+                }
+                return Resolved::Server { name: link.name.clone(), url };
+            }
             if let Some(url) = self.expand(link, &rest) {
                 return Resolved::Found { name: link.name.clone(), url };
             }
@@ -230,6 +351,9 @@ impl GoLinks {
     /// Remove `name` from the file it's defined in.
     pub fn delete(&mut self, name: &str) -> Result<(), String> {
         let link = self.get(name).ok_or_else(|| format!("no go/{name}"))?;
+        if let Some(server) = &link.server {
+            return Err(format!("go/{name} is on {server}; delete it there"));
+        }
         let file = link.file.clone();
         let source = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
         let key = normalize(name);
@@ -257,6 +381,54 @@ impl GoLinks {
 }
 
 const NEW_FILE: &str = "-- Go links: go/<name> in Genie (and your browser). See Genie's docs/CONFIGURATION.md.\nreturn {\n}\n";
+
+/// `"http://go"`, `"https://go.example.ts.net/"` → the server's base URL; None for file paths.
+fn server_url(entry: &str) -> Option<String> {
+    (entry.starts_with("http://") || entry.starts_with("https://")).then(|| entry.trim_end_matches('/').to_owned())
+}
+
+fn cache_file(dir: &Path, server: &str) -> PathBuf {
+    let name: String = server.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+    dir.join(format!("golinks-{name}.jsonl"))
+}
+
+fn read_cache(path: &Path) -> Vec<RemoteLink> {
+    std::fs::read_to_string(path).map(|s| parse_export(&s)).unwrap_or_default()
+}
+
+fn write_cache(path: &Path, links: &[RemoteLink]) {
+    let lines: Vec<String> = links.iter().filter_map(|l| serde_json::to_string(l).ok()).collect();
+    std::fs::write(path, lines.join("\n")).ok();
+}
+
+/// golink's `/.export`: one JSON object per line.
+pub fn parse_export(text: &str) -> Vec<RemoteLink> {
+    text.lines().filter(|l| !l.trim().is_empty()).filter_map(|l| serde_json::from_str(l).ok()).collect()
+}
+
+/// Fetch a golink server's links (`<server>/.export`). Blocking: call it off the UI thread.
+pub fn fetch_server(server: &str) -> Result<Vec<RemoteLink>, String> {
+    let out = std::process::Command::new("/usr/bin/curl")
+        .args(["--silent", "--show-error", "--fail", "--max-time", "8"])
+        .arg(format!("{server}/.export"))
+        .output()
+        .map_err(|e| format!("curl: {e}"))?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
+    }
+    Ok(parse_export(&String::from_utf8_lossy(&out.stdout)))
+}
+
+/// Where a server's link goes, without going there: the server's redirect target. Blocking.
+pub fn ask_server(url: &str) -> Option<String> {
+    let out = std::process::Command::new("/usr/bin/curl")
+        .args(["--silent", "--max-time", "3", "--output", "/dev/null", "--write-out", "%{redirect_url}"])
+        .arg(url)
+        .output()
+        .ok()?;
+    let target = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    (!target.is_empty()).then_some(target)
+}
 
 /// A Lua state with LuaJIT's compiler off: go link functions run often, and compiled code
 /// needs executable memory the hardened runtime (required for notarization) refuses.
@@ -496,6 +668,36 @@ return {
         assert!(s.errors().is_empty());
         std::fs::remove_file(fa).ok();
         std::fs::remove_file(fb).ok();
+    }
+
+    #[test]
+    fn server_links_list_resolve_through_the_server_and_yield_to_later_files() {
+        let export = r#"{"Short":"prs","Long":"https://github.com/pulls?q={{with .Path}}{{.}}{{else}}@me{{end}}","Created":"2024-01-01T00:00:00Z","LastEdit":"2024-01-01T00:00:00Z","Owner":"amelie@example.com"}
+{"Short":"wiki","Long":"https://wiki.example.com/","Created":"2024-01-01T00:00:00Z","LastEdit":"2024-01-01T00:00:00Z","Owner":"bob@example.com"}"#;
+        let links = parse_export(export);
+        assert_eq!(links.len(), 2);
+        assert_eq!(links[0].owner, "amelie@example.com");
+
+        let dir = std::env::temp_dir().join(format!("genie-golinks-cache-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (_, mine) = store("return { wiki = \"https://my.wiki\" }");
+        let entries = ["http://go/".to_owned(), mine.display().to_string()];
+        let mut s = GoLinks::load_cached(&entries, Some(dir.clone()));
+        assert!(s.has_servers() && s.stale_servers(std::time::Duration::from_secs(300)) == ["http://go"]);
+        s.set_server_links("http://go", links);
+        assert_eq!(
+            s.resolve("prs/bradfitz"),
+            Resolved::Server { name: "prs".into(), url: "http://go/prs/bradfitz".into() }
+        );
+        assert_eq!(found(&s, "wiki"), "https://my.wiki", "a later file overrides the server");
+        assert_eq!(s.get("prs").unwrap().owner, "amelie@example.com");
+        assert!(s.delete("prs").is_err(), "server links are edited on the server");
+
+        // Cached: available before the next fetch.
+        let reopened = GoLinks::load_cached(&entries, Some(dir.clone()));
+        assert!(reopened.get("prs").is_some());
+        std::fs::remove_dir_all(dir).ok();
+        std::fs::remove_file(mine).ok();
     }
 
     #[test]

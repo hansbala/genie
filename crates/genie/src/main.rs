@@ -126,6 +126,8 @@ pub struct Genie {
     pub form: Option<GoForm>,
     pub status: Option<String>,
     golink_delete: Option<String>,
+    /// A golink server's answer for the link being typed (`go/prs/bradfitz` → its final URL).
+    pub golink_preview: Option<golink_ui::Preview>,
     fuzzy: genie_core::Fuzzy,
     window_hotkeys: Vec<ShortcutId>,
     restore: window_manager::Restore,
@@ -169,7 +171,8 @@ impl Genie {
             ),
             emoji_prefix: config.config.emoji.prefix.clone(),
             emoji_hotkey: config.config.emoji.hotkey.clone(),
-            golinks: GoLinks::load(&config.config.golinks.paths()),
+            golinks: GoLinks::load_cached(&config.config.golinks.paths(), state_dir()),
+            golink_preview: None,
             form: None,
             status: None,
             golink_delete: None,
@@ -456,6 +459,7 @@ impl Genie {
             self.set_windows_enabled(true);
         }
         self.start_emoji_hotkey();
+        self.refresh_golink_servers();
     }
 
     /// Switch the global shortcut. On failure the previous one stays.
@@ -550,7 +554,13 @@ impl Genie {
             Some(mode) => self.engine.search_mode(&mode.keyword, &self.query.text),
             None if golink_ui::is_go_query(self.query.text.trim_start()) => {
                 let input = self.query.text.trim_start()[3..].to_owned();
-                golink_ui::results(&self.golinks, &input, &mut self.fuzzy)
+                // A server's link with arguments: ask the server where it really goes.
+                if input.contains('/')
+                    && let genie_core::golinks::Resolved::Server { url, .. } = self.golinks.resolve(&input)
+                {
+                    self.ask_golink_server(url);
+                }
+                golink_ui::results(&self.golinks, &input, &mut self.fuzzy, self.golink_preview.as_ref())
             }
             None => self.engine.search(&self.query.text),
         };
@@ -677,8 +687,10 @@ impl Genie {
 
     pub fn show(&mut self) {
         self.engine.refresh();
-        // Links files may have changed (edited, or pulled with your dotfiles).
+        // Links files may have changed (edited, or pulled with your dotfiles), and golink
+        // servers may have new links.
         self.golinks.reload_if_changed();
+        self.refresh_golink_servers();
         self.rerun();
         self.me.place(DisplayTarget::Primary, OverlayPlacement::Edge {
             edge: ScreenEdge::Top,
@@ -888,6 +900,22 @@ fn golinks_scene(s: &mut Genie, query: &str) {
     scene(s, query);
 }
 
+fn golink_server_scene(s: &mut Genie, query: &str) {
+    let Some(server) = std::env::var("GENIE_TEST_GOLINK").ok().filter(|_| cfg!(debug_assertions)) else { return };
+    let file = std::env::temp_dir().join(format!("genie-golinks-mine-{}.lua", std::process::id()));
+    std::fs::write(&file, "return {\n  standup = { url = \"https://meet.google.com/abc-defg-hij\", notes = \"Mine\" },\n}\n").ok();
+    s.golinks = GoLinks::load(&[server.clone(), file.display().to_string()]);
+    if let Ok(links) = genie_core::golinks::fetch_server(&server) {
+        s.golinks.set_server_links(&server, links);
+    }
+    let input = query.trim_start_matches("go/");
+    if let genie_core::golinks::Resolved::Server { url, .. } = s.golinks.resolve(input) {
+        let target = genie_core::golinks::ask_server(&url);
+        s.golink_preview = Some(golink_ui::Preview { url, target });
+    }
+    scene(s, query);
+}
+
 /// Rune's headless tooling (`--snap`, `--tree`, ...) renders without a real launcher session.
 fn headless() -> bool {
     const FLAGS: &[&str] = &["--snap", "--tree", "--script", "--list-scenes", "--trace", "--strip", "--video", "--html"];
@@ -928,6 +956,9 @@ fn main() {
             ("golinks", |s| golinks_scene(s, "go/")),
             ("golinks-args", |s| golinks_scene(s, "go/prs/bradfitz")),
             ("golinks-missing", |s| golinks_scene(s, "go/roadmap")),
+            // Debug builds: links from the golink server in GENIE_TEST_GOLINK (a fake one, in tests).
+            ("golinks-server", |s| golink_server_scene(s, "go/")),
+            ("golinks-server-args", |s| golink_server_scene(s, "go/prs/bradfitz")),
             ("golinks-form", |s| {
                 golinks_scene(s, "go/");
                 let mut form = GoForm::new("docs", "https://docs.rs/releases/search?query={query}", "Search docs.rs", None);
