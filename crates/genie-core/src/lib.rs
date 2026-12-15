@@ -6,6 +6,7 @@
 
 pub mod clipboard;
 pub mod config;
+pub mod emoji;
 mod engine;
 mod fuzzy;
 mod item;

@@ -49,6 +49,14 @@ genie.setup {
     skip_concealed = false,
   },
 
+  -- Emoji picker: type the prefix (":fire", ":+1") and pick from the grid. ↩ pastes, ⌘↩ copies,
+  -- ⌥↩ pastes the :shortcode:. A word as prefix needs a space after it ("em fire").
+  emoji = {
+    prefix = ":",
+    -- "default", "light", "medium-light", "medium", "medium-dark" or "dark".
+    skin_tone = "default",
+  },
+
   -- Window management, with Rectangle's shortcuts (off until you turn it on; quit Rectangle
   -- first, it uses the same keys). Commands are searchable too: "Left Half", "Maximize", ...
   windows = {

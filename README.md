@@ -41,6 +41,9 @@ you're using.
 **Calculate.** Sums, percentages and unit conversions appear as you type: `15% of 80`,
 `5 km to mi`, `2 hours 30 minutes in minutes`.
 
+**Emoji.** Type `:` and a word (`:party`, `:+1`) for a grid of emoji. ↩ pastes it where
+you're typing, and your recent ones come first.
+
 **Search the web.** Type `g` and a space for Google, `gh` for GitHub, `yt` for YouTube, `w` for
 Wikipedia, or add your own.
 
@@ -72,6 +75,7 @@ mode and your accent colour. Your clipboard history and searches never leave you
 | <kbd>⇧</kbd><kbd>⇧</kbd> | Quick Look the selected file or image |
 | <kbd>⇥</kbd> / <kbd>⇧</kbd><kbd>⇥</kbd> | Into / out of a folder while browsing a path |
 | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Window halves (when window management is on) |
+| <kbd>:</kbd> | Emoji picker (↩ pastes, <kbd>⌘</kbd><kbd>↩</kbd> copies) |
 | <kbd>⌘</kbd><kbd>1</kbd>–<kbd>9</kbd> | Pick a result directly |
 | <kbd>Esc</kbd> | Leave a mode, then close |
 

@@ -51,6 +51,8 @@ pub enum Action {
     ShowClipboard,
     /// Move or resize the front window.
     Window(crate::windows::WindowCommand),
+    /// Paste this text into the app in front (or copy it, with ⌘↩).
+    Paste(String),
     ClearClipboard,
 }
 

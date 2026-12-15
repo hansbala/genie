@@ -26,6 +26,7 @@ pub fn run(s: &mut Genie, tx: &mut Tx, action: Action) {
         Action::System(command) => system::run(command),
         Action::PasteClip(id) => return s.paste_clip(id, false, tx),
         Action::ShowClipboard => return s.show_clipboard(),
+        Action::Paste(text) => return s.paste_text(&text, false, tx),
         // Hide first, so the window moved is the app's, not Genie's.
         Action::Window(command) => {
             s.hide(tx);

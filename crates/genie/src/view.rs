@@ -17,6 +17,12 @@ pub const ICON: f32 = 28.0;
 
 /// Width of the clipboard preview pane (and of the image previews loaded for it).
 pub const PREVIEW_W: f32 = 340.0;
+/// The emoji grid: columns, rows shown at once (it scrolls with the selection), tile size.
+pub const EMOJI_COLS: usize = 9;
+const EMOJI_ROWS: usize = 5;
+const EMOJI_TILE: (f32, f32) = (70.0, 62.0);
+const EMOJI: TextStyle = TextStyle::new(34.0, 400.0);
+
 /// Rows shown at once in the main list; longer lists scroll with the selection.
 const LIST_ROWS: usize = 10;
 /// Clipboard rows shown at once; the list scrolls with the selection.
@@ -58,7 +64,9 @@ impl Palette {
 pub fn view(s: &Genie, cx: &mut Cx<Genie>) -> El {
     let p = Palette::new(cx);
     let mut root = col().w_full().padding(MARGIN).gap(10.0).child(search_bar(s, &p));
-    if s.in_clipboard() {
+    if s.in_emoji() {
+        root = root.child(emoji_grid(s, &p));
+    } else if s.in_clipboard() {
         root = root.child(clipboard(s, &p));
     } else if !s.results.is_empty() {
         root = root.child(results(s, &p));
@@ -168,6 +176,64 @@ fn result_row(s: &Genie, i: usize, item: &Item, p: &Palette) -> El {
         r = r.child(text(&item.subtitle).font(ROW_SUBTITLE).color(fg2).truncate().grow(1.0));
     }
     r
+}
+
+// ── Emoji ────────────────────────────────────────────────────────────────────────────────────
+
+/// Emoji in a grid, the picked one's name and shortcodes below.
+fn emoji_grid(s: &Genie, p: &Palette) -> El {
+    if s.emojis.is_empty() {
+        return card("emoji", p).h(120.0).center().child(text("No emoji found").font(ROW_TITLE).color(p.secondary));
+    }
+    let n = s.emojis.len();
+    let rows = n.div_ceil(EMOJI_COLS);
+    let picked_row = s.picked / EMOJI_COLS;
+    // A window of rows that keeps the selection in view.
+    let first = picked_row.saturating_sub(EMOJI_ROWS / 2).min(rows.saturating_sub(EMOJI_ROWS));
+    let mut grid = col().key("emoji-grid").w_full().padding(6.0).gap(2.0);
+    for r in first..(first + EMOJI_ROWS).min(rows) {
+        let mut line = row().w_full().gap(2.0);
+        for i in (r * EMOJI_COLS)..((r + 1) * EMOJI_COLS).min(n) {
+            let on = i == s.picked;
+            line = line.child(
+                row()
+                    .key(format!("e{i}"))
+                    .size(EMOJI_TILE.0, EMOJI_TILE.1)
+                    .center()
+                    .radius(12.0)
+                    .fill(if on { p.accent } else { Color::TRANSPARENT })
+                    .hover_fill(if on { p.accent } else { p.tertiary.alpha(0.18) })
+                    .child(text(s.emojis[i].glyph.clone()).font(EMOJI))
+                    .on_press(move |s: &mut Genie, tx: &mut Tx| {
+                        s.picked = i;
+                        s.activate(tx);
+                    }),
+            );
+        }
+        grid = grid.child(line);
+    }
+    let picked = &s.emojis[s.picked.min(n - 1)];
+    let shortcode = picked.aliases.first().map(|a| format!(":{a}:")).unwrap_or_default();
+    let mut words = picked.tags.join(", ");
+    if words.is_empty() {
+        words = picked.category.to_owned();
+    }
+    let detail = row()
+        .key("emoji-detail")
+        .w_full()
+        .h(44.0)
+        .px(14.0)
+        .gap(10.0)
+        .center_y()
+        .child(text(picked.glyph.clone()).font(TextStyle::new(24.0, 400.0)))
+        .child(text(picked.name.to_owned()).font(ROW_TITLE).color(p.label))
+        .child(text(shortcode).font(ROW_SUBTITLE).color(p.secondary))
+        .child(text(words).font(ROW_SUBTITLE).color(p.tertiary).truncate().w(0.0).grow(1.0));
+    card("emoji", p)
+        .child(grid)
+        .child(el().h(1.0).w_full().fill(p.tertiary.alpha(0.35)))
+        .child(detail)
+        .child(hint_row(&[("↩", "Paste"), ("⌘↩", "Copy"), ("⌥↩", "Paste :shortcode:"), ("←↑↓→", "Move")], p))
 }
 
 // ── Clipboard ────────────────────────────────────────────────────────────────────────────────
@@ -343,6 +409,30 @@ fn on_key(s: &mut Genie, ev: &KeyEvent, tx: &mut Tx) -> bool {
     s.other_key();
     let n = s.results.len();
     let clipboard = s.in_clipboard();
+    if s.in_emoji() {
+        // A grid: arrows move in four directions (so ← → don't move the text caret here).
+        let cols = EMOJI_COLS;
+        let picked = s.picked;
+        match ev.key {
+            Key::Right if n > 0 => s.picked = (picked + 1).min(n - 1),
+            Key::Left => s.picked = picked.saturating_sub(1),
+            Key::Down if n > 0 => s.picked = (picked + cols).min(n - 1),
+            Key::Up => s.picked = picked.saturating_sub(cols),
+            Key::Enter if n > 0 => {
+                let glyph = s.emojis[picked.min(n - 1)].glyph.clone();
+                let shortcode = s.emojis[picked.min(n - 1)].aliases.first().map(|a| format!(":{a}:"));
+                match (ev.mods.cmd, ev.mods.alt, shortcode) {
+                    (true, _, _) => s.paste_text(&glyph, true, tx),
+                    (false, true, Some(code)) => s.paste_text(&code, false, tx),
+                    _ => s.paste_text(&glyph, false, tx),
+                }
+            }
+            Key::Backspace if s.query.text.is_empty() => s.exit_mode(),
+            Key::Escape => s.exit_mode(),
+            _ => return false,
+        }
+        return true;
+    }
     match ev.key {
         Key::Down if n > 0 => {
             s.picked = (s.picked + 1) % n;

@@ -26,6 +26,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use genie_core::clipboard::{Clip, History, NewClip};
+use genie_core::emoji::{Emoji, Picker, SkinTone};
 use genie_core::{Action, Engine, Icon, Item, Tier, config};
 use rune::{
     Align, App, AppHandle, AppSpec, DisplayTarget, Image, ImageCache, Mods, OverlayPlacement, QuitResponse,
@@ -52,12 +53,24 @@ const DOUBLE_SHIFT: Duration = Duration::from_millis(350);
 pub struct Mode {
     pub keyword: String,
     pub name: String,
-    pub clipboard: bool,
+    pub kind: ModeKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModeKind {
+    /// A search engine (`g`, `gh`, ...).
+    Web,
+    Clipboard,
+    Emoji,
 }
 
 impl Mode {
     fn clipboard() -> Self {
-        Self { keyword: CLIP_PREFIX.into(), name: "Clipboard".into(), clipboard: true }
+        Self { keyword: CLIP_PREFIX.into(), name: "Clipboard".into(), kind: ModeKind::Clipboard }
+    }
+
+    fn emoji(prefix: &str) -> Self {
+        Self { keyword: prefix.into(), name: "Emoji".into(), kind: ModeKind::Emoji }
     }
 }
 
@@ -100,6 +113,10 @@ pub struct Genie {
     /// Window management: its settings, registered shortcuts, frames to restore, and why some
     /// shortcuts couldn't register.
     windows_config: config::WindowsConfig,
+    /// The emoji picker, its prefix, and what the grid shows for the current query.
+    emoji: Picker,
+    emoji_prefix: String,
+    pub emojis: Vec<Emoji>,
     window_hotkeys: Vec<ShortcutId>,
     restore: window_manager::Restore,
     windows_problem: Option<String>,
@@ -136,6 +153,12 @@ impl Genie {
             clip_problem: None,
             previews: HashMap::new(),
             windows_config: config.config.windows.clone(),
+            emoji: Picker::new(
+                SkinTone::parse(&config.config.emoji.skin_tone).unwrap_or_default(),
+                state_dir().map(|d| d.join("emoji-recent")),
+            ),
+            emoji_prefix: config.config.emoji.prefix.clone(),
+            emojis: Vec::new(),
             window_hotkeys: Vec::new(),
             restore: window_manager::Restore::default(),
             windows_problem: None,
@@ -227,7 +250,30 @@ impl Genie {
     }
 
     pub fn in_clipboard(&self) -> bool {
-        self.mode.as_ref().is_some_and(|m| m.clipboard)
+        self.mode.as_ref().is_some_and(|m| m.kind == ModeKind::Clipboard)
+    }
+
+    pub fn in_emoji(&self) -> bool {
+        self.mode.as_ref().is_some_and(|m| m.kind == ModeKind::Emoji)
+    }
+
+    /// Paste `text` into the app in front (or only copy it), as clipboard entries paste.
+    pub fn paste_text(&mut self, text: &str, copy_only: bool, tx: &mut Tx) {
+        if self.in_emoji()
+            && let Some(emoji) = self.emojis.get(self.picked).cloned()
+        {
+            self.emoji.used(&emoji);
+        }
+        pasteboard::write(genie_core::clipboard::ClipKind::Text, text, None);
+        self.hide(tx);
+        if copy_only {
+            return;
+        }
+        if pasteboard::accessibility_trusted() {
+            pasteboard::paste_soon();
+        } else {
+            pasteboard::request_accessibility();
+        }
     }
 
     /// The clipboard entry the picked row shows.
@@ -373,8 +419,25 @@ impl Genie {
 
     /// Run the current query again (on every edit, and when background data lands).
     pub fn rerun(&mut self) {
+        self.emojis.clear();
         self.results = match &self.mode {
-            Some(mode) if mode.clipboard => {
+            Some(mode) if mode.kind == ModeKind::Emoji => {
+                self.emojis = self.emoji.search(&self.query.text);
+                self.emojis
+                    .iter()
+                    .map(|e| Item {
+                        id: format!("emoji:{}", e.glyph),
+                        title: e.glyph.clone(),
+                        subtitle: e.name.into(),
+                        section: e.category.into(),
+                        icon: Icon::None,
+                        action: Action::Paste(e.glyph.clone()),
+                        tier: Tier::Intent,
+                        score: 0,
+                    })
+                    .collect()
+            }
+            Some(mode) if mode.kind == ModeKind::Clipboard => {
                 let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
                 match &mut self.history {
                     Some(history) => history.search(&self.query.text, CLIP_RESULTS).iter().map(|c| c.item(now)).collect(),
@@ -410,13 +473,28 @@ impl Genie {
     /// The query changed: enter a search mode on `<prefix><space>`, then search.
     pub fn query_changed(&mut self) {
         self.picked = 0;
+        // The emoji prefix: a symbol (":") opens the picker at once, a word needs a space.
+        let prefix = self.emoji_prefix.clone();
+        let symbol = prefix.chars().next().is_some_and(|c| !c.is_alphanumeric());
+        let emoji_rest = if prefix.is_empty() {
+            None
+        } else if symbol {
+            self.query.text.strip_prefix(prefix.as_str()).map(str::to_owned)
+        } else {
+            self.query.text.strip_prefix(&format!("{prefix} ")).map(str::to_owned)
+        };
         if self.mode.is_none()
+            && let Some(rest) = emoji_rest
+        {
+            self.mode = Some(Mode::emoji(&prefix));
+            self.set_query(rest);
+        } else if self.mode.is_none()
             && let Some((keyword, rest)) = self.query.text.split_once(' ')
         {
             let mode = if keyword == CLIP_PREFIX {
                 Some(Mode::clipboard())
             } else {
-                self.engine.mode_name(keyword).map(|name| Mode { keyword: keyword.to_owned(), name: name.to_owned(), clipboard: false })
+                self.engine.mode_name(keyword).map(|name| Mode { keyword: keyword.to_owned(), name: name.to_owned(), kind: ModeKind::Web })
             };
             if let Some(mode) = mode {
                 self.mode = Some(mode);
@@ -715,6 +793,8 @@ fn main() {
             ("welcome", |s| scene(s, "welcome")),
             ("google", |s| scene(s, "g ")),
             ("clipboard", clipboard_scene),
+            ("emoji", |s| scene(s, ":")),
+            ("emoji-search", |s| scene(s, ":party")),
             ("paths", |s| scene(s, "/Applications/")),
             ("windows", |s| {
                 s.engine.set_windows(true);

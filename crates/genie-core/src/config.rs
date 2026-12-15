@@ -25,6 +25,7 @@ pub struct Config {
     pub web: WebConfig,
     pub clipboard: ClipboardConfig,
     pub windows: WindowsConfig,
+    pub emoji: EmojiConfig,
 }
 
 impl Default for Config {
@@ -39,6 +40,7 @@ impl Default for Config {
             web: WebConfig::default(),
             clipboard: ClipboardConfig::default(),
             windows: WindowsConfig::default(),
+            emoji: EmojiConfig::default(),
         }
     }
 }
@@ -67,6 +69,22 @@ pub struct FilesConfig {
 impl Default for FilesConfig {
     fn default() -> Self {
         Self { enabled: true, dirs: vec!["~".into()], exclude: Vec::new(), max_results: 5 }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct EmojiConfig {
+    /// Typing this opens the emoji picker. A symbol (`:`) opens it at once; a word needs a
+    /// space after it (`em fire`).
+    pub prefix: String,
+    /// "default", "light", "medium-light", "medium", "medium-dark" or "dark".
+    pub skin_tone: String,
+}
+
+impl Default for EmojiConfig {
+    fn default() -> Self {
+        Self { prefix: ":".into(), skin_tone: "default".into() }
     }
 }
 
