@@ -49,6 +49,10 @@ genie.setup {
     skip_concealed = false,
   },
 
+  -- Go links: type go/ in Genie. Links live in their own Lua file (or a list of files; the first
+  -- is where Create Go Link saves), so private ones can stay out of public dotfiles.
+  -- golinks = "~/.config/genie/golinks.lua",
+
   -- Emoji picker: type the prefix (":fire", ":+1") and pick from the grid. ↩ pastes, ⌘↩ copies,
   -- ⌥↩ pastes the :shortcode:. A word as prefix needs a space after it ("em fire").
   emoji = {

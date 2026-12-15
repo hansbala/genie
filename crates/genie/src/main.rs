@@ -8,6 +8,7 @@
 #![deny(unsafe_code)]
 
 mod actions;
+mod golink_ui;
 mod helper;
 mod login;
 #[allow(unsafe_code)]
@@ -27,6 +28,8 @@ use std::time::{Duration, Instant};
 
 use genie_core::clipboard::{Clip, History, NewClip};
 use genie_core::emoji::{Emoji, Picker, SkinTone};
+use genie_core::golinks::GoLinks;
+use golink_ui::GoForm;
 use genie_core::{Action, Engine, Icon, Item, Tier, config};
 use rune::{
     Align, App, AppHandle, AppSpec, DisplayTarget, Image, ImageCache, Mods, OverlayPlacement, QuitResponse,
@@ -118,6 +121,12 @@ pub struct Genie {
     emoji_prefix: String,
     emoji_hotkey: String,
     pub emojis: Vec<Emoji>,
+    /// Go links, the inline create/edit form, a one-line status, and a delete waiting for ⌘⌫ again.
+    pub golinks: GoLinks,
+    pub form: Option<GoForm>,
+    pub status: Option<String>,
+    golink_delete: Option<String>,
+    fuzzy: genie_core::Fuzzy,
     window_hotkeys: Vec<ShortcutId>,
     restore: window_manager::Restore,
     windows_problem: Option<String>,
@@ -160,6 +169,11 @@ impl Genie {
             ),
             emoji_prefix: config.config.emoji.prefix.clone(),
             emoji_hotkey: config.config.emoji.hotkey.clone(),
+            golinks: GoLinks::load(&config.config.golinks.paths()),
+            form: None,
+            status: None,
+            golink_delete: None,
+            fuzzy: genie_core::Fuzzy::default(),
             emojis: Vec::new(),
             window_hotkeys: Vec::new(),
             restore: window_manager::Restore::default(),
@@ -282,6 +296,58 @@ impl Genie {
         self.set_query(String::new());
         self.picked = 0;
         self.show();
+    }
+
+    /// The form's text fields, by index (name, URL, notes); the query when there's no form.
+    pub fn form_field(&mut self, i: usize) -> &mut TextEdit {
+        match &mut self.form {
+            Some(form) => match i {
+                0 => &mut form.name,
+                1 => &mut form.url,
+                _ => &mut form.notes,
+            },
+            None => &mut self.query,
+        }
+    }
+
+    pub fn me_handle(&self) -> AppHandle<Genie> {
+        self.me.clone()
+    }
+
+    /// The query lists go links (`go/…`).
+    pub fn in_golinks(&self) -> bool {
+        self.mode.is_none() && self.form.is_none() && golink_ui::is_go_query(self.query.text.trim_start())
+    }
+
+    /// ⇥ on a go link row: complete its name, so arguments can follow.
+    pub fn complete_golink(&mut self) {
+        if let Some(name) = self.results.get(self.picked).and_then(golink_ui::row_name) {
+            self.set_query(format!("go/{name}/"));
+            self.query_changed();
+        }
+    }
+
+    /// ⌘⌫ on a go link row: ask, then delete on the second press.
+    pub fn delete_picked_golink(&mut self) {
+        let Some(name) = self.results.get(self.picked).and_then(golink_ui::row_name) else { return };
+        if self.golink_delete.as_deref() != Some(name.as_str()) {
+            self.status = Some(format!("Press ⌘⌫ again to delete go/{name}"));
+            self.golink_delete = Some(name);
+            return;
+        }
+        self.golink_delete = None;
+        self.status = match self.golinks.delete(&name) {
+            Ok(()) => Some(format!("Deleted go/{name}")),
+            Err(err) => Some(err),
+        };
+        self.rerun();
+    }
+
+    /// ⌘E on a go link row.
+    pub fn edit_picked_golink(&mut self, tx: &mut Tx) {
+        if let Some(name) = self.results.get(self.picked).and_then(golink_ui::row_name) {
+            self.edit_golink(&name, tx);
+        }
     }
 
     pub fn in_emoji(&self) -> bool {
@@ -482,6 +548,10 @@ impl Genie {
                 }
             }
             Some(mode) => self.engine.search_mode(&mode.keyword, &self.query.text),
+            None if golink_ui::is_go_query(self.query.text.trim_start()) => {
+                let input = self.query.text.trim_start()[3..].to_owned();
+                golink_ui::results(&self.golinks, &input, &mut self.fuzzy)
+            }
             None => self.engine.search(&self.query.text),
         };
         if self.mode.is_none() && self.query.text.trim().is_empty() {
@@ -505,6 +575,8 @@ impl Genie {
     /// The query changed: enter a search mode on `<prefix><space>`, then search.
     pub fn query_changed(&mut self) {
         self.picked = 0;
+        self.status = None;
+        self.golink_delete = None;
         // The emoji prefix: a symbol (":") opens the picker at once, a word needs a space.
         let prefix = self.emoji_prefix.clone();
         let symbol = prefix.chars().next().is_some_and(|c| !c.is_alphanumeric());
@@ -605,6 +677,8 @@ impl Genie {
 
     pub fn show(&mut self) {
         self.engine.refresh();
+        // Links files may have changed (edited, or pulled with your dotfiles).
+        self.golinks.reload_if_changed();
         self.rerun();
         self.me.place(DisplayTarget::Primary, OverlayPlacement::Edge {
             edge: ScreenEdge::Top,
@@ -622,6 +696,9 @@ impl Genie {
         self.mode = None;
         self.shift_tap = None;
         self.previews.clear();
+        self.form = None;
+        self.status = None;
+        self.golink_delete = None;
         tx.close_window();
     }
 
@@ -792,6 +869,25 @@ fn clipboard_scene(s: &mut Genie) {
     }
 }
 
+/// Headless snapshots of go links, from a throwaway links file.
+fn golinks_scene(s: &mut Genie, query: &str) {
+    let file = std::env::temp_dir().join(format!("genie-golinks-scene-{}.lua", std::process::id()));
+    std::fs::write(
+        &file,
+        r#"return {
+  code = "https://github.com/hansbala/genie",
+  logs = { url = "https://grafana.example.com/explore?query={query}", notes = "Production logs" },
+  prs = { url = "https://github.com/pulls?q=is:open+is:pr+review-requested:{path:@me}", notes = "Waiting for my review" },
+  standup = { url = "https://meet.google.com/abc-defg-hij", notes = "Daily standup" },
+  ["team/oncall"] = { url = "https://pagerduty.example.com/schedules/{1:platform}", notes = "Who's on call" },
+}
+"#,
+    )
+    .ok();
+    s.golinks = GoLinks::load(&[file.display().to_string()]);
+    scene(s, query);
+}
+
 /// Rune's headless tooling (`--snap`, `--tree`, ...) renders without a real launcher session.
 fn headless() -> bool {
     const FLAGS: &[&str] = &["--snap", "--tree", "--script", "--list-scenes", "--trace", "--strip", "--video", "--html"];
@@ -829,6 +925,22 @@ fn main() {
             ("welcome", |s| scene(s, "welcome")),
             ("google", |s| scene(s, "g ")),
             ("clipboard", clipboard_scene),
+            ("golinks", |s| golinks_scene(s, "go/")),
+            ("golinks-args", |s| golinks_scene(s, "go/prs/bradfitz")),
+            ("golinks-missing", |s| golinks_scene(s, "go/roadmap")),
+            ("golinks-form", |s| {
+                golinks_scene(s, "go/");
+                let mut form = GoForm::new("docs", "https://docs.rs/releases/search?query={query}", "Search docs.rs", None);
+                form.error = None;
+                s.form = Some(form);
+            }),
+            ("golinks-taken", |s| {
+                golinks_scene(s, "go/");
+                let mut form = GoForm::new("prs", "https://github.com/pulls", "", None);
+                form.confirm_replace = true;
+                form.error = Some("go/prs already exists — ↩ again to replace it.".into());
+                s.form = Some(form);
+            }),
             ("emoji", |s| scene(s, ":")),
             ("emoji-search", |s| scene(s, ":party")),
             ("paths", |s| scene(s, "/Applications/")),

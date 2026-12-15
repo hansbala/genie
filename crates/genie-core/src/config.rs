@@ -26,6 +26,31 @@ pub struct Config {
     pub clipboard: ClipboardConfig,
     pub windows: WindowsConfig,
     pub emoji: EmojiConfig,
+    /// Go links files: one path, or several (the first is where new links are saved).
+    pub golinks: Files,
+}
+
+/// One file or a list of them.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(untagged)]
+pub enum Files {
+    One(String),
+    Many(Vec<String>),
+}
+
+impl Default for Files {
+    fn default() -> Self {
+        Self::One("~/.config/genie/golinks.lua".into())
+    }
+}
+
+impl Files {
+    pub fn paths(&self) -> Vec<String> {
+        match self {
+            Self::One(path) => vec![path.clone()],
+            Self::Many(paths) => paths.clone(),
+        }
+    }
 }
 
 impl Default for Config {
@@ -41,6 +66,7 @@ impl Default for Config {
             clipboard: ClipboardConfig::default(),
             windows: WindowsConfig::default(),
             emoji: EmojiConfig::default(),
+            golinks: Files::default(),
         }
     }
 }

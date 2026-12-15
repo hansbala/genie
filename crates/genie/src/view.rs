@@ -1,9 +1,9 @@
 //! The launcher panel, after Spotlight on macOS 26: a Liquid Glass search capsule with the results
 //! on a second glass card below it, in SF Pro, following the system appearance and accent colour.
 
-use genie_core::{Icon, Item};
+use genie_core::{Action, Icon, Item};
 use rune::{
-    Color, Cx, El, Key, KeyEvent, SurfaceFit, SystemMaterial, TextStyle, Tx, col, el, icon, row, text,
+    Color, Cx, El, Key, KeyEvent, SurfaceFit, SystemMaterial, TextEdit, TextStyle, Tx, col, el, icon, row, text,
     text_input,
 };
 
@@ -63,6 +63,9 @@ impl Palette {
 
 pub fn view(s: &Genie, cx: &mut Cx<Genie>) -> El {
     let p = Palette::new(cx);
+    if let Some(form) = &s.form {
+        return col().w_full().padding(MARGIN).gap(10.0).child(form_bar(form, &p)).child(golink_form(form, &p));
+    }
     let mut root = col().w_full().padding(MARGIN).gap(10.0).child(search_bar(s, &p));
     if s.in_emoji() {
         root = root.child(emoji_grid(s, &p));
@@ -152,6 +155,17 @@ fn results(s: &Genie, p: &Palette) -> El {
     if s.exploring() {
         card = card.child(hint_row(&[("↩", "Open"), ("⌘↩", "Show in Finder"), ("⇥", "Complete"), ("⇧⇥", "Up"), ("⇧⇧", "Quick Look")], p));
     }
+    if s.in_golinks() {
+        if let Some(status) = &s.status {
+            card = card.child(row().h(30.0).px(10.0).center_y().child(text(status.clone()).font(ROW_SUBTITLE).color(p.secondary)));
+        }
+        let creating = s.results.get(s.picked).is_some_and(|i| matches!(i.action, Action::CreateGoLink(_)));
+        card = card.child(if creating {
+            hint_row(&[("↩", "Create"), ("Esc", "Close")], p)
+        } else {
+            hint_row(&[("↩", "Open"), ("⌘↩", "Copy URL"), ("⇥", "Add arguments"), ("⌘E", "Edit"), ("⌘⌫", "Delete")], p)
+        });
+    }
     card
 }
 
@@ -176,6 +190,106 @@ fn result_row(s: &Genie, i: usize, item: &Item, p: &Palette) -> El {
         r = r.child(text(&item.subtitle).font(ROW_SUBTITLE).color(fg2).truncate().grow(1.0));
     }
     r
+}
+
+// ── Go link form ─────────────────────────────────────────────────────────────────────────────
+
+fn form_bar(form: &crate::golink_ui::GoForm, p: &Palette) -> El {
+    let title = match &form.editing {
+        Some(name) => format!("Edit go/{name}"),
+        None => "New Go Link".to_owned(),
+    };
+    row()
+        .key("bar")
+        .w_full()
+        .h(BAR_H)
+        .px(20.0)
+        .gap(12.0)
+        .center_y()
+        .radius(BAR_H / 2.0)
+        .system_material(SystemMaterial::Glass)
+        .fill(p.backing)
+        .shadow(8.0, 28.0, Color::srgb(0x000000).alpha(0.22))
+        .window_drag()
+        .child(icon(&symbols::LINK, 20.0).color(p.secondary))
+        .child(mode_chip(&title, p))
+}
+
+/// Name, URL and notes, a live preview of what the link opens, and what ↩ will do.
+fn golink_form(form: &crate::golink_ui::GoForm, p: &Palette) -> El {
+    use crate::golink_ui::FIELDS;
+    const LABEL_W: f32 = 64.0;
+    let field = |i: usize, edit: &TextEdit, placeholder: &str| {
+        text_input(edit, ROW_TITLE.lh(22.0))
+            .key(FIELDS[i])
+            .label(FIELDS[i])
+            .single_line()
+            .grow(1.0)
+            .color(p.label)
+            .placeholder(placeholder.to_owned(), p.tertiary)
+            .on_edit(move |s: &mut Genie| s.form_field(i))
+            .on_input_change(|s: &mut Genie, _| {
+                if let Some(form) = &mut s.form {
+                    form.error = None;
+                    form.confirm_replace = false;
+                }
+            })
+            .on_input_key(move |s: &mut Genie, ev: &KeyEvent, tx: &mut Tx| match ev.key {
+                Key::Tab => {
+                    let next = if ev.mods.shift { (i + FIELDS.len() - 1) % FIELDS.len() } else { (i + 1) % FIELDS.len() };
+                    tx.focus(FIELDS[next], true);
+                    true
+                }
+                Key::Escape => {
+                    s.cancel_form(tx);
+                    true
+                }
+                _ => false,
+            })
+            .on_submit(|s: &mut Genie, tx: &mut Tx| s.save_form(tx))
+    };
+    let line = |label: &str, prefix: Option<&str>, input: El| {
+        let mut r = row()
+            .w_full()
+            .h(40.0)
+            .px(12.0)
+            .gap(10.0)
+            .center_y()
+            .child(text(label.to_owned()).font(ROW_SUBTITLE).color(p.secondary).w(LABEL_W));
+        if let Some(prefix) = prefix {
+            r = r.child(text(prefix.to_owned()).font(ROW_TITLE).color(p.tertiary));
+        }
+        r.child(input)
+    };
+    let mut card = card("golink-form", p)
+        .padding(8.0)
+        .child(line("Name", Some("go/"), field(0, &form.name, "prs")))
+        .child(line("URL", None, field(1, &form.url, "https://github.com/pulls?q=review-requested:{path:@me}")))
+        .child(line("Notes", None, field(2, &form.notes, "Optional")));
+    let preview = form.preview();
+    if !preview.is_empty() {
+        let mut lines = col().w_full().px(12.0).py(8.0).gap(4.0);
+        for (from, to) in preview {
+            lines = lines.child(
+                row()
+                    .w_full()
+                    .gap(8.0)
+                    .child(text(from).font(ROW_SUBTITLE).color(p.label))
+                    .child(text("→").font(ROW_SUBTITLE).color(p.tertiary))
+                    .child(text(to).font(ROW_SUBTITLE).color(p.secondary).truncate_middle().w(0.0).grow(1.0)),
+            );
+        }
+        card = card.child(el().h(1.0).w_full().fill(p.tertiary.alpha(0.35))).child(lines);
+    }
+    if let Some(error) = &form.error {
+        card = card.child(
+            row().w_full().px(12.0).py(6.0).child(text(error.clone()).font(ROW_SUBTITLE).color(Color::srgb(0xFF9F0A)).wrap()),
+        );
+    }
+    card.child(hint_row(
+        &[("↩", if form.confirm_replace { "Replace" } else { "Save" }), ("⇥", "Next field"), ("Esc", "Cancel"), ("{path}", "rest of go/name/…"), ("{1}", "first part")],
+        p,
+    ))
 }
 
 // ── Emoji ────────────────────────────────────────────────────────────────────────────────────
@@ -391,6 +505,7 @@ fn symbol_tile(name: &str) -> El {
         "calc" => (&symbols::CALC, 0xFF9F0A),
         "clipboard" => (&symbols::CLIPBOARD, 0x30B0C7),
         "window" => (&symbols::WINDOW, 0x5E5CE6),
+        "plus" => (&symbols::PLUS, 0x30D158),
         "trash" => (&symbols::TRASH, 0x8E8E93),
         "text" => (&symbols::TEXT, 0x8E8E93),
         _ => (&symbols::DOT, 0x8E8E93),
@@ -449,6 +564,15 @@ fn on_key(s: &mut Genie, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
         }
         Key::Backspace if ev.mods.cmd && clipboard => s.delete_picked_clip(),
+        // Go links: ⇥ adds arguments, ⌘E edits, ⌘⌫ deletes (asks first), ⌘↩ copies the URL.
+        Key::Tab if s.in_golinks() => s.complete_golink(),
+        Key::Command('e') if s.in_golinks() => s.edit_picked_golink(tx),
+        Key::Backspace if ev.mods.cmd && s.in_golinks() => s.delete_picked_golink(),
+        Key::Enter if ev.mods.cmd && s.in_golinks() => {
+            if let Some(Action::OpenUrl(url)) = s.results.get(s.picked).map(|i| i.action.clone()) {
+                s.paste_text(&url, true, tx);
+            }
+        }
         // Path explorer: ⇥ completes the picked entry, ⇧⇥ goes up a folder.
         Key::Tab if s.exploring() && ev.mods.shift => s.path_up(),
         Key::Tab if s.exploring() => s.complete_path(),

@@ -44,6 +44,10 @@ you're using.
 **Emoji.** Type `:` and a word (`:party`, `:+1`) for a grid of emoji. ↩ pastes it where
 you're typing, and your recent ones come first.
 
+**Go links.** `go/prs`, `go/logs`, `go/standup`: short names for long URLs, with arguments
+(`go/prs/bradfitz`). Kept in a Lua file you control, so private links can stay private.
+**Create Go Link** fills in the URL from your browser.
+
 **Search the web.** Type `g` and a space for Google, `gh` for GitHub, `yt` for YouTube, `w` for
 Wikipedia, or add your own.
 
@@ -103,7 +107,27 @@ require("genie").setup {
 }
 ```
 
-Every option is documented in [`examples/init.lua`](examples/init.lua).
+Every option is documented in [docs/CONFIGURATION.md](docs/CONFIGURATION.md), and the starter
+[`examples/init.lua`](examples/init.lua) has comments for each.
+
+## Set up with an AI agent
+
+Genie is configured entirely in plain files, so an AI coding agent (Claude Code, Codex, Cursor,
+opencode, …) can set it up for you. Point it at the reference and say what you want:
+
+> Read https://github.com/hansbala/genie/blob/main/docs/CONFIGURATION.md. Then set up my Genie
+> config in `~/.config/genie/init.lua`: use ⌘Space, turn on window management with my Rectangle
+> shortcuts from `~/workspace/dotfiles/rectangle/config.json`, and add go links for my GitHub PRs
+> and our Grafana logs to `~/workspace/dotfiles-private/golinks.lua`. Keep comments, and check
+> the Lua parses. Afterwards, tell me to run "Reload Genie Config".
+
+Good to know when an agent does this:
+
+- `init.lua` is the only settings file; go links live in the file(s) named by `golinks`.
+- Unknown keys are errors, which makes mistakes visible: after Reload Genie Config, a broken
+  config shows its error as the first row in Genie.
+- Leave `~/Library/Application Support/com.hansbala.genie/` alone; it's Genie's state.
+- If your dotfiles use GNU Stow, keep Genie's files at `genie/.config/genie/` in the dotfiles repo.
 
 ## Development
 

@@ -53,6 +53,9 @@ pub enum Action {
     Window(crate::windows::WindowCommand),
     /// Paste this text into the app in front (or copy it, with ⌘↩).
     Paste(String),
+    /// Open the go link form for a new link (with this name, if any).
+    CreateGoLink(String),
+    EditGoLink(String),
     ClearClipboard,
 }
 

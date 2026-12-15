@@ -24,6 +24,7 @@ const COMMANDS: &[Command] = &[
     Command { title: "Restart…", subtitle: "", symbol: "restart", aliases: &["reboot", "restart"], section: "System", action: Action::System(SystemCommand::Restart) },
     Command { title: "Shut Down…", subtitle: "", symbol: "power", aliases: &["shutdown", "power off", "turn off"], section: "System", action: Action::System(SystemCommand::ShutDown) },
     Command { title: "Log Out…", subtitle: "", symbol: "logout", aliases: &["logout", "sign out"], section: "System", action: Action::System(SystemCommand::LogOut) },
+    Command { title: "Create Go Link", subtitle: "go/name → a URL", symbol: "plus", aliases: &["new go link", "golink", "add go link"], section: "Genie", action: Action::CreateGoLink(String::new()) },
     Command { title: "Clipboard History", subtitle: "", symbol: "clipboard", aliases: &["clipboard", "paste", "copied"], section: "Genie", action: Action::ShowClipboard },
     Command { title: "Clear Clipboard History", subtitle: "", symbol: "trash", aliases: &["clear clipboard", "forget clipboard"], section: "Genie", action: Action::ClearClipboard },
     Command { title: "Welcome to Genie", subtitle: "Shortcut, login, menu bar, permissions", symbol: "welcome", aliases: &["setup", "onboarding", "settings", "preferences"], section: "Genie", action: Action::ShowWelcome },
