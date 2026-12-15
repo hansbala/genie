@@ -80,6 +80,8 @@ pub struct WindowsConfig {
     pub gap: f64,
     /// Repeating a half command cycles its size ½ → ⅔ → ⅓, as Rectangle does.
     pub cycle: bool,
+    /// Start from Rectangle's shortcuts (`false`: only the ones in `hotkeys`).
+    pub default_hotkeys: bool,
     /// Shortcuts by command, over Rectangle's defaults: `{ left_half = "ctrl+alt+h" }`.
     /// `""` turns one off.
     pub hotkeys: BTreeMap<String, String>,
@@ -87,7 +89,7 @@ pub struct WindowsConfig {
 
 impl Default for WindowsConfig {
     fn default() -> Self {
-        Self { enabled: false, gap: 0.0, cycle: true, hotkeys: BTreeMap::new() }
+        Self { enabled: false, gap: 0.0, cycle: true, default_hotkeys: true, hotkeys: BTreeMap::new() }
     }
 }
 
@@ -100,9 +102,10 @@ impl WindowsConfig {
             let known: Vec<&str> = WindowCommand::ALL.iter().map(|c| c.key()).collect();
             return Err(format!("windows.hotkeys: no command “{unknown}” (try one of: {})", known.join(", ")));
         }
+        let fallback = |c: WindowCommand| if self.default_hotkeys { c.default_hotkey().to_owned() } else { String::new() };
         Ok(WindowCommand::ALL
             .iter()
-            .map(|&c| (c, self.hotkeys.get(c.key()).cloned().unwrap_or_else(|| c.default_hotkey().to_owned())))
+            .map(|&c| (c, self.hotkeys.get(c.key()).cloned().unwrap_or_else(|| fallback(c))))
             .filter(|(_, accel)| !accel.is_empty())
             .collect())
     }
@@ -476,6 +479,9 @@ mod tests {
         assert_eq!(get("left_half"), Some("ctrl+alt+h"));
         assert_eq!(get("right_half"), Some("ctrl+alt+right"));
         assert_eq!(get("restore"), None, "\"\" turns a shortcut off");
+        let only = eval_str(r#"genie.setup { windows = { default_hotkeys = false, hotkeys = { maximize = "alt+cmd+f" } } }"#).unwrap();
+        let only = only.windows.bindings().unwrap();
+        assert_eq!(only.len(), 1, "only the listed shortcut: {only:?}");
         let typo = eval_str(r#"genie.setup { windows = { hotkeys = { left_halve = "ctrl+h" } } }"#).unwrap();
         assert!(typo.windows.bindings().unwrap_err().contains("left_halve"));
     }

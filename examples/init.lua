@@ -56,6 +56,8 @@ genie.setup {
     gap = 0,
     -- Pressing a half shortcut again cycles its width ½ → ⅔ → ⅓, as Rectangle does.
     cycle = true,
+    -- false: bind only the shortcuts listed below, none of Rectangle's.
+    default_hotkeys = true,
     -- Change any shortcut, or turn one off with "". Names: left_half, right_half, top_half,
     -- bottom_half, top_left, top_right, bottom_left, bottom_right, first_third, center_third,
     -- last_third, first_two_thirds, last_two_thirds, maximize, almost_maximize, maximize_height,
