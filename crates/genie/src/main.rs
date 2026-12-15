@@ -655,6 +655,13 @@ fn main() {
             ("google", |s| scene(s, "g ")),
             ("clipboard", clipboard_scene),
             ("paths", |s| scene(s, "/Applications/")),
+            // For the README: apps and commands only, so no personal file names show.
+            ("showcase", |s| {
+                let mut config = config::Config::default();
+                config.files.enabled = false;
+                s.engine = Engine::new(&config, Arc::new(|| {}));
+                scene(s, "s");
+            }),
             ("paths-filter", |s| scene(s, "~/Desk")),
             ("clipboard-image", |s| {
                 clipboard_scene(s);

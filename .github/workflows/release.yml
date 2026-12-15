@@ -1,6 +1,6 @@
 # Release on a pushed `v*` tag: build → (approve) sign, notarize, publish, bump the Homebrew cask.
 #
-# Security model (see RELEASING.md):
+# Security model (see docs/RELEASING.md):
 # - Never triggered by pull requests. Only repo admins can create `v*` tags (tag ruleset).
 # - `build` compiles third-party code (build scripts, proc macros) with no secrets at all.
 # - `release` holds the signing certificate, notary key and tap token, through the `release`

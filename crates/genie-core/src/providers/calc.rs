@@ -79,6 +79,17 @@ mod tests {
         assert!(approx && miles.starts_with("3.10") && miles.ends_with(" mi"), "{miles}");
     }
 
+    /// The examples the README promises.
+    #[test]
+    fn readme_examples() {
+        let calc = Calc::default();
+        for input in ["15% of 80", "5 km to mi", "2 hours 30 minutes in minutes"] {
+            let result = calc.evaluate(input);
+            assert!(result.is_some(), "{input} → {result:?}");
+        }
+        assert_eq!(calc.evaluate("15% of 80").unwrap().0, "12");
+    }
+
     #[test]
     fn ignores_words_and_echoes() {
         let calc = Calc::default();
