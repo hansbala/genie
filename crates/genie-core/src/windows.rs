@@ -85,6 +85,9 @@ commands! {
 /// How much Make Smaller / Make Larger change each side, in points.
 const STEP: f64 = 30.0;
 
+/// Sizes a half command steps through when repeated, as Rectangle's default "cycle sizes".
+pub const CYCLE: [f64; 3] = [1.0 / 2.0, 2.0 / 3.0, 1.0 / 3.0];
+
 impl WindowCommand {
     /// Where `window` goes on `screen` (its visible frame: no menu bar or Dock), with `gap`
     /// points between windows and screen edges. `None` for commands that don't place by
@@ -118,6 +121,25 @@ impl WindowCommand {
             Self::Larger => Some(clamp(resize(window, STEP), s)),
             Self::Center => Some(clamp(Rect::new(s.x + (s.w - window.w) / 2.0, s.y + (s.h - window.h) / 2.0, window.w, window.h), s)),
             Self::Restore | Self::NextDisplay | Self::PreviousDisplay => None,
+        }
+    }
+
+    /// Whether repeating this command cycles its size (½ → ⅔ → ⅓).
+    pub fn cycles(self) -> bool {
+        matches!(self, Self::LeftHalf | Self::RightHalf | Self::TopHalf | Self::BottomHalf)
+    }
+
+    /// The half commands at their `step`th size in [`CYCLE`] (step 0 is the plain half).
+    pub fn target_cycled(self, window: Rect, screen: Rect, gap: f64, step: usize) -> Option<Rect> {
+        let f = CYCLE[step % CYCLE.len()];
+        let s = screen;
+        let part = |x: f64, y: f64, w: f64, h: f64| Some(with_gap(Rect::new(s.x + x, s.y + y, w, h), s, gap));
+        match self {
+            Self::LeftHalf => part(0.0, 0.0, s.w * f, s.h),
+            Self::RightHalf => part(s.w * (1.0 - f), 0.0, s.w * f, s.h),
+            Self::TopHalf => part(0.0, 0.0, s.w, s.h * f),
+            Self::BottomHalf => part(0.0, s.h * (1.0 - f), s.w, s.h * f),
+            other => other.target(window, screen, gap),
         }
     }
 
@@ -238,6 +260,17 @@ mod tests {
         assert_eq!(huge, SCREEN, "never bigger than the screen");
         let almost = at(WindowCommand::AlmostMaximize, 0.0);
         assert_eq!((almost.w, almost.h), (1296.0, 788.0));
+    }
+
+    #[test]
+    fn repeated_halves_cycle_sizes() {
+        let step = |c: WindowCommand, n| c.target_cycled(WINDOW, SCREEN, 0.0, n).unwrap();
+        assert_eq!(step(WindowCommand::LeftHalf, 0), at(WindowCommand::LeftHalf, 0.0), "step 0 is the half");
+        assert_eq!(step(WindowCommand::LeftHalf, 1), Rect::new(0.0, 25.0, 960.0, 875.0), "then two thirds");
+        assert_eq!(step(WindowCommand::LeftHalf, 2), Rect::new(0.0, 25.0, 480.0, 875.0), "then one third");
+        assert_eq!(step(WindowCommand::LeftHalf, 3), step(WindowCommand::LeftHalf, 0), "and round again");
+        assert_eq!(step(WindowCommand::RightHalf, 1), Rect::new(480.0, 25.0, 960.0, 875.0), "right side stays right");
+        assert!(!WindowCommand::Maximize.cycles());
     }
 
     #[test]

@@ -70,7 +70,7 @@ impl Default for FilesConfig {
     }
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct WindowsConfig {
     /// Snap windows with shortcuts and the "Left Half", "Maximize", ... commands. Off until you
@@ -78,9 +78,17 @@ pub struct WindowsConfig {
     pub enabled: bool,
     /// Points between snapped windows and the screen edges.
     pub gap: f64,
+    /// Repeating a half command cycles its size ½ → ⅔ → ⅓, as Rectangle does.
+    pub cycle: bool,
     /// Shortcuts by command, over Rectangle's defaults: `{ left_half = "ctrl+alt+h" }`.
     /// `""` turns one off.
     pub hotkeys: BTreeMap<String, String>,
+}
+
+impl Default for WindowsConfig {
+    fn default() -> Self {
+        Self { enabled: false, gap: 0.0, cycle: true, hotkeys: BTreeMap::new() }
+    }
 }
 
 impl WindowsConfig {

@@ -179,7 +179,7 @@ impl Genie {
 
     /// Move or resize the front window.
     pub fn run_window(&mut self, command: genie_core::windows::WindowCommand) {
-        if let Err(err) = window_manager::run(command, self.windows_config.gap, &mut self.restore) {
+        if let Err(err) = window_manager::run(command, self.windows_config.gap, self.windows_config.cycle, &mut self.restore) {
             eprintln!("genie: {}: {err}", command.title());
         }
     }

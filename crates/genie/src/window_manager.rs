@@ -10,10 +10,20 @@ use objc2_app_kit::{NSScreen, NSWorkspace};
 /// Rectangle's bundle id: when it runs, it holds the same shortcuts.
 const RECTANGLE: &str = "com.knollsoft.Rectangle";
 
-/// Frames windows had before Genie first moved them, for Restore.
+/// Frames windows had before Genie first moved them, for Restore, and the last move made, so
+/// repeating a half command can cycle its size.
 #[derive(Default)]
 pub struct Restore {
     saved: Vec<(ax::Element, Rect)>,
+    last: Option<Last>,
+}
+
+struct Last {
+    window: ax::Element,
+    command: WindowCommand,
+    /// Where it put the window; a different frame now means the user moved it since.
+    frame: Rect,
+    step: usize,
 }
 
 impl Restore {
@@ -33,7 +43,7 @@ impl Restore {
 }
 
 /// Run `command` on the front window. Asks for Accessibility (and does nothing) without it.
-pub fn run(command: WindowCommand, gap: f64, restore: &mut Restore) -> Result<(), String> {
+pub fn run(command: WindowCommand, gap: f64, cycle: bool, restore: &mut Restore) -> Result<(), String> {
     if !crate::pasteboard::accessibility_trusted() {
         crate::pasteboard::request_accessibility();
         return Err("Genie needs Accessibility to move windows".into());
@@ -56,13 +66,35 @@ pub fn run(command: WindowCommand, gap: f64, restore: &mut Restore) -> Result<()
             let to = if command == WindowCommand::NextDisplay { (i + 1) % n } else { (i + n - 1) % n };
             WindowCommand::move_between(frame, current, screens[to])
         }
+        other if cycle && other.cycles() => {
+            // The same half again, on the same window, still where we left it: next size.
+            let step = match &restore.last {
+                Some(last) if last.command == other && last.window == window && near(last.frame, frame) => last.step + 1,
+                _ => 0,
+            };
+            let target = other.target_cycled(frame, current, gap, step).ok_or("no target")?;
+            restore.last = Some(Last { window: window.clone(), command: other, frame: target, step });
+            target
+        }
         other => other.target(frame, current, gap).ok_or("no target")?,
     };
     if command != WindowCommand::Restore {
         restore.remember(&window, frame);
     }
+    if !command.cycles() || !cycle {
+        restore.last = None;
+    }
     window.set_frame(target);
+    // Apps round sizes (terminals snap to character cells): remember where it really landed.
+    if let (Some(last), Some(landed)) = (&mut restore.last, window.frame()) {
+        last.frame = landed;
+    }
     Ok(())
+}
+
+/// Frames within a couple of points of each other.
+fn near(a: Rect, b: Rect) -> bool {
+    (a.x - b.x).abs() <= 2.0 && (a.y - b.y).abs() <= 2.0 && (a.w - b.w).abs() <= 2.0 && (a.h - b.h).abs() <= 2.0
 }
 
 /// Each screen's visible frame (no menu bar or Dock), in Accessibility coordinates (origin at
