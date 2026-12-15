@@ -12,12 +12,28 @@ mod engine;
 mod fuzzy;
 mod item;
 pub mod providers;
+pub mod query_history;
 pub mod windows;
 
 pub use config::Config;
 pub use engine::{Engine, Notify};
 pub use fuzzy::Fuzzy;
 pub use item::{Action, Icon, Item, SystemCommand, Tier};
+
+/// Make a database file (and its WAL/SHM siblings) readable and writable only by you.
+pub fn owner_only(path: &std::path::Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        for suffix in ["", "-wal", "-shm"] {
+            let file = path.with_file_name(format!("{name}{suffix}"));
+            if file.exists() {
+                std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).ok();
+            }
+        }
+    }
+}
 
 /// What the user typed, as providers see it.
 #[derive(Clone, Copy, Debug)]

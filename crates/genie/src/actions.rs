@@ -35,6 +35,8 @@ pub fn run(s: &mut Genie, tx: &mut Tx, action: Action) {
             return s.run_window(command);
         }
         Action::ClearClipboard => return s.clear_clipboard(),
+        Action::Recall(query) => return s.recall_query(&query),
+        Action::ClearQueryHistory => s.clear_query_history(),
     }
     s.hide(tx);
 }

@@ -26,6 +26,7 @@ pub struct Config {
     pub clipboard: ClipboardConfig,
     pub windows: WindowsConfig,
     pub emoji: EmojiConfig,
+    pub history: HistoryConfig,
     /// Go links files: one path, or several (the first is where new links are saved).
     pub golinks: Files,
 }
@@ -66,6 +67,7 @@ impl Default for Config {
             clipboard: ClipboardConfig::default(),
             windows: WindowsConfig::default(),
             emoji: EmojiConfig::default(),
+            history: HistoryConfig::default(),
             golinks: Files::default(),
         }
     }
@@ -114,6 +116,28 @@ pub struct EmojiConfig {
 impl Default for EmojiConfig {
     fn default() -> Self {
         Self { prefix: ":".into(), skin_tone: "default".into(), hotkey: String::new() }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct HistoryConfig {
+    /// Remember what you type: ↑ in an empty search (or ⌘↑ / ⌘↓ any time) steps through past
+    /// queries, and `!` searches them. Clipboard searches are never recorded.
+    pub enabled: bool,
+    /// Keep the history across restarts, in `history.db` in Genie's state folder (only you can
+    /// read it). Off keeps it in memory until Genie quits.
+    pub save: bool,
+    /// Reopening Genie within this many seconds brings back your last query, selected, so typing
+    /// replaces it. 0 turns this off.
+    pub restore_within: u64,
+    /// Most queries kept.
+    pub max_items: usize,
+}
+
+impl Default for HistoryConfig {
+    fn default() -> Self {
+        Self { enabled: true, save: true, restore_within: 300, max_items: 200 }
     }
 }
 

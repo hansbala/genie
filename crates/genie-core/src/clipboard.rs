@@ -80,7 +80,8 @@ impl History {
     pub fn open(dir: &Path, config: &ClipboardConfig) -> Result<Self, String> {
         let images = dir.join("clipboard-images");
         std::fs::create_dir_all(&images).map_err(|e| format!("{}: {e}", images.display()))?;
-        let db = Connection::open(dir.join("clipboard.db")).map_err(|e| e.to_string())?;
+        let path = dir.join("clipboard.db");
+        let db = Connection::open(&path).map_err(|e| e.to_string())?;
         db.execute_batch(
             "PRAGMA journal_mode = WAL;
              PRAGMA synchronous = NORMAL;
@@ -99,6 +100,7 @@ impl History {
              CREATE INDEX IF NOT EXISTS clips_copied_at ON clips (copied_at);",
         )
         .map_err(|e| e.to_string())?;
+        crate::owner_only(&path);
         let mut history = Self {
             db,
             images,
@@ -329,7 +331,7 @@ fn content_hash(kind: ClipKind, text: &str, png: Option<&[u8]>) -> i64 {
     hasher.finish() as i64
 }
 
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 

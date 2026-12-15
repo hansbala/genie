@@ -188,6 +188,9 @@ fn results(s: &Genie, p: &Palette) -> El {
 
 /// The path explorer's and go links' key hints along the bottom of the results card.
 fn with_hints(s: &Genie, mut card: El, p: &Palette) -> El {
+    if s.in_history_search() && !s.results.is_empty() {
+        card = card.child(hint_row(&[("↩", "Search Again"), ("⌘↑ ⌘↓", "Step Through History")], p));
+    }
     if s.exploring() {
         card = card.child(hint_row(&[("↩", "Open"), ("⌘↩", "Show in Finder"), ("⇥", "Complete"), ("⇧⇥", "Up"), ("⇧⇧", "Quick Look")], p));
     }
@@ -571,6 +574,7 @@ fn symbol_tile(name: &str) -> El {
         "plus" => (&symbols::PLUS, 0x30D158),
         "trash" => (&symbols::TRASH, 0x8E8E93),
         "text" => (&symbols::TEXT, 0x8E8E93),
+        "history" => (&symbols::HISTORY, 0x8E8E93),
         _ => (&symbols::DOT, 0x8E8E93),
     };
     // Inset like a macOS icon: the tile sits inside the 28-point slot.
@@ -616,6 +620,24 @@ fn on_key(s: &mut Genie, ev: &KeyEvent, tx: &mut Tx) -> bool {
     s.other_key();
     let n = s.results.len();
     let clipboard = s.in_clipboard();
+    // Query history: ⌘↑ / ⌘↓ step through it any time; a plain ↑ does in an empty search, and
+    // keeps going while you're on a recalled query's first row.
+    if !clipboard && s.form.is_none() {
+        let plain = !(ev.mods.cmd || ev.mods.alt || ev.mods.ctrl || ev.mods.shift);
+        match ev.key {
+            Key::Up if ev.mods.cmd && s.step_history(true) => return true,
+            Key::Down if ev.mods.cmd && s.step_history(false) => return true,
+            Key::Up
+                if plain
+                    && s.picked == 0
+                    && (s.recalling() || (s.mode.is_none() && s.query.text.is_empty()))
+                    && s.step_history(true) =>
+            {
+                return true;
+            }
+            _ => {}
+        }
+    }
     if s.in_emoji() {
         // A grid: arrows move in four directions (so ← → don't move the text caret here).
         let cols = EMOJI_COLS;

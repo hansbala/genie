@@ -29,6 +29,7 @@ use std::time::{Duration, Instant};
 use genie_core::clipboard::{Clip, History, NewClip};
 use genie_core::emoji::{Emoji, Picker, SkinTone};
 use genie_core::golinks::GoLinks;
+use genie_core::query_history::QueryHistory;
 use golink_ui::GoForm;
 use genie_core::{Action, Engine, Icon, Item, Tier, config};
 use rune::{
@@ -81,6 +82,10 @@ impl Mode {
 const CLIP_PREFIX: &str = "clip";
 /// Most clipboard entries listed for one query.
 const CLIP_RESULTS: usize = 200;
+/// Typing this first searches your past queries.
+const HISTORY_PREFIX: char = '!';
+/// Most past queries listed for one `!` search.
+const HISTORY_RESULTS: usize = 50;
 
 pub struct Genie {
     pub query: TextEdit,
@@ -132,6 +137,14 @@ pub struct Genie {
     window_hotkeys: Vec<ShortcutId>,
     restore: window_manager::Restore,
     windows_problem: Option<String>,
+    /// Query history (None when turned off or it couldn't open), its settings, which past query
+    /// ↑ / ⌘↑ is showing (0 = newest), and the last query with when the launcher closed on it.
+    queries: Option<QueryHistory>,
+    history_config: config::HistoryConfig,
+    recall: Option<usize>,
+    last_query: Option<(String, Instant)>,
+    /// The search shows a restored last query: the first edit replaces it whole, mode and all.
+    restored: bool,
 }
 
 impl Genie {
@@ -181,7 +194,102 @@ impl Genie {
             window_hotkeys: Vec::new(),
             restore: window_manager::Restore::default(),
             windows_problem: None,
+            queries: open_query_history(&config.config.history),
+            history_config: config.config.history.clone(),
+            recall: None,
+            last_query: None,
+            restored: false,
         }
+    }
+
+    /// The query as typed, with its mode's prefix (`g rust`, `:fire`), for the history. None in
+    /// the clipboard, for `!` history searches, and when there's nothing but a prefix.
+    fn full_query(&self) -> Option<String> {
+        let text = self.query.text.trim();
+        if text.is_empty() || self.form.is_some() {
+            return None;
+        }
+        let full = match &self.mode {
+            Some(mode) if mode.kind == ModeKind::Clipboard => return None,
+            Some(mode) if mode.kind == ModeKind::Emoji && !mode.keyword.starts_with(char::is_alphanumeric) => {
+                format!("{}{text}", mode.keyword)
+            }
+            Some(mode) => format!("{} {text}", mode.keyword),
+            None if text.starts_with(HISTORY_PREFIX) => return None,
+            None => text.to_owned(),
+        };
+        Some(full)
+    }
+
+    /// Something was picked for this query: remember it.
+    fn record_query(&mut self) {
+        if let Some(query) = self.full_query()
+            && let Some(history) = &mut self.queries
+            && let Err(err) = history.record(&query)
+        {
+            eprintln!("genie: query history: {err}");
+        }
+    }
+
+    /// ↑ / ⌘↑ (`older`) or ⌘↓ through past queries; past the newest the search is empty again.
+    /// False when there's no history to step through.
+    pub fn step_history(&mut self, older: bool) -> bool {
+        let Some(history) = &self.queries else { return false };
+        let n = history.recent().len();
+        let next = match (self.recall, older) {
+            _ if n == 0 => return false,
+            (None, true) => Some(0),
+            (None, false) => return false,
+            (Some(i), true) => Some((i + 1).min(n - 1)),
+            (Some(0), false) => None,
+            (Some(i), false) => Some(i - 1),
+        };
+        let text = next.map_or_else(String::new, |i| history.recent()[i].clone());
+        self.recall_query(&text);
+        self.recall = next;
+        true
+    }
+
+    /// The search shows a query recalled from the history (until you edit it).
+    pub fn recalling(&self) -> bool {
+        self.recall.is_some()
+    }
+
+    /// Put a past query in the search field, entering its mode (`g rust` → Google: rust).
+    pub fn recall_query(&mut self, text: &str) {
+        self.mode = None;
+        self.set_query(text.to_owned());
+        self.query_changed();
+    }
+
+    pub fn clear_query_history(&mut self) {
+        if let Some(history) = &mut self.queries
+            && let Err(err) = history.clear()
+        {
+            eprintln!("genie: query history: {err}");
+        }
+        self.recall = None;
+        // Closing next: with an empty search, there's no last query to bring back.
+        self.set_query(String::new());
+    }
+
+    /// The search lists past queries (`!…`).
+    pub fn in_history_search(&self) -> bool {
+        self.mode.is_none() && self.queries.is_some() && self.query.text.trim_start().starts_with(HISTORY_PREFIX)
+    }
+
+    /// Opened by the main shortcut shortly after closing: bring back the last query, selected,
+    /// so typing replaces it (as Spotlight does).
+    fn restore_last_query(&mut self) {
+        let within = Duration::from_secs(self.history_config.restore_within);
+        let Some((text, closed)) = self.last_query.clone() else { return };
+        if self.queries.is_none() || within.is_zero() || closed.elapsed() > within {
+            return;
+        }
+        self.recall_query(&text);
+        self.query.anchor = 0;
+        self.query.focus = self.query.text.len();
+        self.restored = true;
     }
 
     /// Turn window management on or off: its shortcuts and launcher commands, at once.
@@ -359,6 +467,7 @@ impl Genie {
 
     /// Paste `text` into the app in front (or only copy it), as clipboard entries paste.
     pub fn paste_text(&mut self, text: &str, copy_only: bool, tx: &mut Tx) {
+        self.record_query();
         if self.in_emoji()
             && let Some(emoji) = self.emojis.get(self.picked).cloned()
         {
@@ -562,6 +671,22 @@ impl Genie {
                 }
                 golink_ui::results(&self.golinks, &input, &mut self.fuzzy, self.golink_preview.as_ref())
             }
+            None if self.in_history_search() => {
+                let rest = self.query.text.trim_start()[HISTORY_PREFIX.len_utf8()..].to_owned();
+                let past = self.queries.as_mut().map(|h| h.search(&rest, HISTORY_RESULTS)).unwrap_or_default();
+                past.into_iter()
+                    .map(|q| Item {
+                        id: format!("history:{q}"),
+                        title: q.clone(),
+                        subtitle: String::new(),
+                        section: "Query History".into(),
+                        icon: Icon::Symbol("history"),
+                        action: Action::Recall(q),
+                        tier: Tier::Intent,
+                        score: 0,
+                    })
+                    .collect()
+            }
             None => self.engine.search(&self.query.text),
         };
         if self.mode.is_none() && self.query.text.trim().is_empty() {
@@ -585,6 +710,11 @@ impl Genie {
     /// The query changed: enter a search mode on `<prefix><space>`, then search.
     pub fn query_changed(&mut self) {
         self.picked = 0;
+        self.recall = None;
+        // Typing over a restored query starts a new search: out of its mode too.
+        if std::mem::take(&mut self.restored) {
+            self.mode = None;
+        }
         self.status = None;
         self.golink_delete = None;
         // The emoji prefix: a symbol (":") opens the picker at once, a word needs a space.
@@ -709,6 +839,12 @@ impl Genie {
     }
 
     pub fn hide(&mut self, tx: &mut Tx) {
+        // The clipboard doesn't count: closing it keeps the last query from before.
+        if !self.in_clipboard() {
+            self.last_query = self.full_query().map(|q| (q, Instant::now()));
+        }
+        self.recall = None;
+        self.restored = false;
         self.query.clear();
         self.results.clear();
         self.picked = 0;
@@ -725,14 +861,16 @@ impl Genie {
     pub fn activate(&mut self, tx: &mut Tx) {
         if let Some(item) = self.results.get(self.picked) {
             let action = item.action.clone();
+            self.record_query();
             actions::run(self, tx, action);
         }
     }
 
     /// ⌘↩: show the picked file or folder in Finder.
     pub fn reveal(&mut self, tx: &mut Tx) {
-        if let Some(path) = self.results.get(self.picked).and_then(Item::path) {
-            system::reveal(path);
+        if let Some(path) = self.results.get(self.picked).and_then(Item::path).map(PathBuf::from) {
+            self.record_query();
+            system::reveal(&path);
             self.hide(tx);
         }
     }
@@ -798,7 +936,23 @@ fn warning(id: &str, title: &str, detail: &str, action: Action) -> Item {
 }
 
 fn toggle(s: &mut Genie, tx: &mut Tx) {
-    if s.me.is_visible() { s.hide(tx) } else { s.show() }
+    if s.me.is_visible() {
+        s.hide(tx);
+    } else {
+        s.restore_last_query();
+        s.show();
+    }
+}
+
+/// Saved in `history.db` (headless renders keep theirs in memory), or None when it's off.
+fn open_query_history(config: &config::HistoryConfig) -> Option<QueryHistory> {
+    if !config.enabled {
+        return None;
+    }
+    let dir = if config.save && !headless() { state_dir() } else { None };
+    QueryHistory::open(dir.as_deref(), config.max_items)
+        .map_err(|err| eprintln!("genie: query history: {err}"))
+        .ok()
 }
 
 fn toggle_emoji(s: &mut Genie, tx: &mut Tx) {
@@ -961,6 +1115,20 @@ fn main() {
             ("welcome", |s| scene(s, "welcome")),
             ("google", |s| scene(s, "g ")),
             ("clipboard", clipboard_scene),
+            ("history-restore", |s| {
+                // Closed on "g rust lifetimes" a moment ago, then opened with the main shortcut.
+                s.last_query = Some(("g rust lifetimes".into(), Instant::now()));
+                scene(s, "");
+                s.restore_last_query();
+            }),
+            ("history", |s| {
+                if let Some(history) = &mut s.queries {
+                    for q in ["safari", "g rust lifetimes", "23 * 4", "go/prs", ":fire", "~/Downloads/"] {
+                        history.record(q).ok();
+                    }
+                }
+                scene(s, "");
+            }),
             ("clipboard-many", |s| {
                 clipboard_scene(s);
                 if let Some(history) = &mut s.history {

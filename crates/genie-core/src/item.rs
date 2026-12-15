@@ -57,6 +57,9 @@ pub enum Action {
     CreateGoLink(String),
     EditGoLink(String),
     ClearClipboard,
+    /// Put this past query back in the search field (from `!` history search).
+    Recall(String),
+    ClearQueryHistory,
 }
 
 /// macOS session and power commands.

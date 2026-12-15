@@ -66,6 +66,20 @@ genie.setup {
     hotkey = "",
   },
 
+  -- Query history: ↑ in an empty search (or ⌘↑ / ⌘↓ any time) steps through what you typed
+  -- before, and "!" searches it. Clipboard searches are never recorded. "Clear Query History"
+  -- forgets it all.
+  history = {
+    enabled = true,
+    -- Keep it across restarts (history.db in Genie's state folder, readable only by you).
+    -- false keeps it in memory until Genie quits.
+    save = true,
+    -- Reopening Genie within this many seconds brings back your last search, selected, so
+    -- typing replaces it. 0 turns this off.
+    restore_within = 300,
+    max_items = 200,
+  },
+
   -- Window management, with Rectangle's shortcuts (off until you turn it on; quit Rectangle
   -- first, it uses the same keys). Commands are searchable too: "Left Half", "Maximize", ...
   windows = {

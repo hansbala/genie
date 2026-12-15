@@ -27,6 +27,7 @@ const COMMANDS: &[Command] = &[
     Command { title: "Create Go Link", subtitle: "go/name → a URL", symbol: "plus", aliases: &["new go link", "golink", "add go link"], section: "Genie", action: Action::CreateGoLink(String::new()) },
     Command { title: "Clipboard History", subtitle: "", symbol: "clipboard", aliases: &["clipboard", "paste", "copied"], section: "Genie", action: Action::ShowClipboard },
     Command { title: "Clear Clipboard History", subtitle: "", symbol: "trash", aliases: &["clear clipboard", "forget clipboard"], section: "Genie", action: Action::ClearClipboard },
+    Command { title: "Clear Query History", subtitle: "", symbol: "trash", aliases: &["clear history", "forget history", "clear search history"], section: "Genie", action: Action::ClearQueryHistory },
     Command { title: "Welcome to Genie", subtitle: "Shortcut, login, menu bar, permissions", symbol: "welcome", aliases: &["setup", "onboarding", "settings", "preferences"], section: "Genie", action: Action::ShowWelcome },
     Command { title: "Edit Genie Config", subtitle: "init.lua", symbol: "gear", aliases: &["config", "init.lua"], section: "Genie", action: Action::EditConfig },
     Command { title: "Reload Genie Config", subtitle: "", symbol: "reload", aliases: &[], section: "Genie", action: Action::ReloadConfig },

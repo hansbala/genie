@@ -11,7 +11,7 @@ anything correctly.
 | --- | --- | --- |
 | `~/.config/genie/init.lua` | Settings (`$XDG_CONFIG_HOME/genie/init.lua` if that's set) | You. The welcome window also changes a few keys in place (see below). |
 | `~/.config/genie/golinks.lua` | Go links (default location; the `golinks` setting can point elsewhere) | You, and Genie's Create/Edit Go Link form |
-| `~/Library/Application Support/com.hansbala.genie/` | State: clipboard history (`clipboard.db`, `clipboard-images/`), recent emoji, first-run marker, instance lock | Genie only. Don't edit; deleting it resets that state. |
+| `~/Library/Application Support/com.hansbala.genie/` | State: clipboard history (`clipboard.db`, `clipboard-images/`), query history (`history.db`), recent emoji, first-run marker, instance lock | Genie only. Don't edit; deleting it resets that state. |
 | `~/Library/LaunchAgents/com.hansbala.genie.plist` | Open at login | Genie, from `launch_at_login` |
 
 `~/.config/genie/` may be a symlink (for example, managed by GNU Stow); Genie follows it and
@@ -80,6 +80,10 @@ then one key: a letter or digit, `space`, `enter`, `tab`, `escape`, `backspace`,
 | `emoji.prefix` | text | `":"` | Opens the emoji picker. A symbol works on its own (`:fire`); a word needs a space (`em fire`). |
 | `emoji.skin_tone` | text | `"default"` | `"default"`, `"light"`, `"medium-light"`, `"medium"`, `"medium-dark"` or `"dark"`. |
 | `emoji.hotkey` | shortcut | `""` | Opens the emoji picker. `"ctrl+cmd+space"` takes over from macOS's Emoji & Symbols viewer. |
+| `history.enabled` | bool | `true` | Remember what you type: <kbd>↑</kbd> in an empty search (or <kbd>⌘</kbd><kbd>↑</kbd> / <kbd>⌘</kbd><kbd>↓</kbd> any time) steps through past searches, and `!` searches them. Clipboard searches are never recorded. **Clear Query History** forgets them. |
+| `history.save` | bool | `true` | Keep the history across restarts, in `history.db` (readable only by you). `false`: in memory until Genie quits. |
+| `history.restore_within` | number | `300` | Reopening Genie within this many seconds brings back your last search, selected, so typing replaces it. `0` turns it off. |
+| `history.max_items` | number | `200` | Most past searches kept. |
 | `golinks` | path or URL, or a list of them | `"~/.config/genie/golinks.lua"` | Go links files, and Tailscale golink servers (`"http://go"`) (below). New links are saved to the first file listed; missing files are skipped. |
 
 ### Window commands

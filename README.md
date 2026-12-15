@@ -57,6 +57,9 @@ Rectangle's shortcuts (<kbd>⌃</kbd><kbd>⌥</kbd> + arrows). Turn it on in the
 
 **Control your Mac.** Lock, sleep, screen saver, restart, shut down and log out, all by name.
 
+**Pick up where you left off.** <kbd>↑</kbd> in an empty search brings back what you typed
+before, and `!` searches it. Reopen Genie within 5 minutes and your last search is still there.
+
 **Native and private.** Written in Rust and drawn with Liquid Glass. It follows light and dark
 mode and your accent colour. Your clipboard history and searches never leave your Mac.
 
@@ -81,6 +84,7 @@ mode and your accent colour. Your clipboard history and searches never leave you
 | <kbd>⇥</kbd> / <kbd>⇧</kbd><kbd>⇥</kbd> | Into / out of a folder while browsing a path |
 | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Window halves (when window management is on) |
 | <kbd>:</kbd> | Emoji picker (↩ pastes, <kbd>⌘</kbd><kbd>↩</kbd> copies) |
+| <kbd>↑</kbd> (empty search), <kbd>⌘</kbd><kbd>↑</kbd> <kbd>⌘</kbd><kbd>↓</kbd> | Step through past searches (`!` searches them) |
 | <kbd>⌘</kbd><kbd>1</kbd>–<kbd>9</kbd> | Pick a result directly |
 | <kbd>Esc</kbd> | Leave a mode, then close |
 
