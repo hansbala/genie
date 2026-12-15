@@ -55,6 +55,9 @@ genie.setup {
     prefix = ":",
     -- "default", "light", "medium-light", "medium", "medium-dark" or "dark".
     skin_tone = "default",
+    -- A shortcut that opens the picker too, e.g. "ctrl+cmd+space" (takes over from
+    -- Edit › Emoji & Symbols). "" for none.
+    hotkey = "",
   },
 
   -- Window management, with Rectangle's shortcuts (off until you turn it on; quit Rectangle

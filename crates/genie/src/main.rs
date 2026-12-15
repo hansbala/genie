@@ -116,6 +116,7 @@ pub struct Genie {
     /// The emoji picker, its prefix, and what the grid shows for the current query.
     emoji: Picker,
     emoji_prefix: String,
+    emoji_hotkey: String,
     pub emojis: Vec<Emoji>,
     window_hotkeys: Vec<ShortcutId>,
     restore: window_manager::Restore,
@@ -158,6 +159,7 @@ impl Genie {
                 state_dir().map(|d| d.join("emoji-recent")),
             ),
             emoji_prefix: config.config.emoji.prefix.clone(),
+            emoji_hotkey: config.config.emoji.hotkey.clone(),
             emojis: Vec::new(),
             window_hotkeys: Vec::new(),
             restore: window_manager::Restore::default(),
@@ -251,6 +253,35 @@ impl Genie {
 
     pub fn in_clipboard(&self) -> bool {
         self.mode.as_ref().is_some_and(|m| m.kind == ModeKind::Clipboard)
+    }
+
+    /// The optional emoji hotkey; a problem shows in the clipboard/emoji warning row.
+    fn start_emoji_hotkey(&mut self) {
+        let accel = self.emoji_hotkey.clone();
+        if accel.is_empty() {
+            return;
+        }
+        let result = accel.parse::<Shortcut>().map_err(|e| e.to_string()).and_then(|shortcut| {
+            self.me.register_shortcut(shortcut.clone(), toggle_emoji).map_err(|err| match err {
+                ShortcutError::Conflict => {
+                    format!("used by {}", self.me.shortcut_owner(&shortcut).unwrap_or_else(|| "another app".into()))
+                }
+                err => err.to_string(),
+            })
+        });
+        if let Err(err) = result {
+            let keys = welcome::caps(&accel).join(" ");
+            self.clip_problem = Some(format!("The emoji shortcut {keys} can't be used: {err}"));
+        }
+    }
+
+    /// Open the launcher on the emoji picker.
+    pub fn show_emoji(&mut self) {
+        let prefix = self.emoji_prefix.clone();
+        self.mode = Some(Mode::emoji(&prefix));
+        self.set_query(String::new());
+        self.picked = 0;
+        self.show();
     }
 
     pub fn in_emoji(&self) -> bool {
@@ -358,6 +389,7 @@ impl Genie {
         if self.windows_config.enabled {
             self.set_windows_enabled(true);
         }
+        self.start_emoji_hotkey();
     }
 
     /// Switch the global shortcut. On failure the previous one stays.
@@ -671,6 +703,10 @@ fn warning(id: &str, title: &str, detail: &str, action: Action) -> Item {
 
 fn toggle(s: &mut Genie, tx: &mut Tx) {
     if s.me.is_visible() { s.hide(tx) } else { s.show() }
+}
+
+fn toggle_emoji(s: &mut Genie, tx: &mut Tx) {
+    if s.me.is_visible() && s.in_emoji() { s.hide(tx) } else { s.show_emoji() }
 }
 
 fn toggle_clipboard(s: &mut Genie, tx: &mut Tx) {

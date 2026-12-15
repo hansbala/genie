@@ -80,11 +80,14 @@ pub struct EmojiConfig {
     pub prefix: String,
     /// "default", "light", "medium-light", "medium", "medium-dark" or "dark".
     pub skin_tone: String,
+    /// Opens Genie on the emoji picker ("" for none). "ctrl+cmd+space" takes over from the
+    /// Emoji & Symbols viewer, whose shortcut apps only see when nothing global claims it.
+    pub hotkey: String,
 }
 
 impl Default for EmojiConfig {
     fn default() -> Self {
-        Self { prefix: ":".into(), skin_tone: "default".into() }
+        Self { prefix: ":".into(), skin_tone: "default".into(), hotkey: String::new() }
     }
 }
 
