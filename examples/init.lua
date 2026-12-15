@@ -78,6 +78,9 @@ genie.setup {
     -- typing replaces it. 0 turns this off.
     restore_within = 300,
     max_items = 200,
+    -- Typing this searches past searches ("!rust"). A word needs a space after it ("h rust");
+    -- "" turns it off.
+    prefix = "!",
   },
 
   -- Window management, with Rectangle's shortcuts (off until you turn it on; quit Rectangle

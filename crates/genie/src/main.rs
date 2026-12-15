@@ -82,8 +82,6 @@ impl Mode {
 const CLIP_PREFIX: &str = "clip";
 /// Most clipboard entries listed for one query.
 const CLIP_RESULTS: usize = 200;
-/// Typing this first searches your past queries.
-const HISTORY_PREFIX: char = '!';
 /// Most past queries listed for one `!` search.
 const HISTORY_RESULTS: usize = 50;
 
@@ -215,7 +213,7 @@ impl Genie {
                 format!("{}{text}", mode.keyword)
             }
             Some(mode) => format!("{} {text}", mode.keyword),
-            None if text.starts_with(HISTORY_PREFIX) => return None,
+            None if self.history_search_text().is_some() => return None,
             None => text.to_owned(),
         };
         Some(full)
@@ -275,7 +273,23 @@ impl Genie {
 
     /// The search lists past queries (`!…`).
     pub fn in_history_search(&self) -> bool {
-        self.mode.is_none() && self.queries.is_some() && self.query.text.trim_start().starts_with(HISTORY_PREFIX)
+        self.history_search_text().is_some()
+    }
+
+    /// What follows `history.prefix` in the search: a symbol works on its own (`!rust`), a word
+    /// needs a space (`h rust`). None when that isn't what's typed, or the prefix is "".
+    fn history_search_text(&self) -> Option<&str> {
+        let prefix = self.history_config.prefix.as_str();
+        if prefix.is_empty() || self.mode.is_some() || self.queries.is_none() {
+            return None;
+        }
+        let text = self.query.text.trim_start();
+        let rest = text.strip_prefix(prefix)?;
+        if prefix.ends_with(char::is_alphanumeric) {
+            rest.strip_prefix(' ')
+        } else {
+            Some(rest)
+        }
     }
 
     /// Opened by the main shortcut shortly after closing: bring back the last query, selected,
@@ -672,7 +686,7 @@ impl Genie {
                 golink_ui::results(&self.golinks, &input, &mut self.fuzzy, self.golink_preview.as_ref())
             }
             None if self.in_history_search() => {
-                let rest = self.query.text.trim_start()[HISTORY_PREFIX.len_utf8()..].to_owned();
+                let rest = self.history_search_text().unwrap_or_default().to_owned();
                 let past = self.queries.as_mut().map(|h| h.search(&rest, HISTORY_RESULTS)).unwrap_or_default();
                 past.into_iter()
                     .map(|q| Item {

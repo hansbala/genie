@@ -123,7 +123,7 @@ impl Default for EmojiConfig {
 #[serde(default, deny_unknown_fields)]
 pub struct HistoryConfig {
     /// Remember what you type: ↑ in an empty search (or ⌘↑ / ⌘↓ any time) steps through past
-    /// queries, and `!` searches them. Clipboard searches are never recorded.
+    /// queries, and `prefix` (`!`) searches them. Clipboard searches are never recorded.
     pub enabled: bool,
     /// Keep the history across restarts, in `history.db` in Genie's state folder (only you can
     /// read it). Off keeps it in memory until Genie quits.
@@ -133,11 +133,14 @@ pub struct HistoryConfig {
     pub restore_within: u64,
     /// Most queries kept.
     pub max_items: usize,
+    /// Typing this searches past queries. A symbol (`!`) works at once; a word needs a space
+    /// after it (`h rust`). "" turns the search off.
+    pub prefix: String,
 }
 
 impl Default for HistoryConfig {
     fn default() -> Self {
-        Self { enabled: true, save: true, restore_within: 300, max_items: 200 }
+        Self { enabled: true, save: true, restore_within: 300, max_items: 200, prefix: "!".into() }
     }
 }
 
@@ -491,6 +494,17 @@ mod tests {
         assert_eq!(config.web.default, "ddg");
         assert!(config.web.builtin_engines);
         assert_eq!(config.web.engines["rs"].name, "docs.rs");
+    }
+
+    #[test]
+    fn history_defaults_and_overrides() {
+        let config = eval_str("genie.setup {}").unwrap();
+        assert!(config.history.enabled && config.history.save);
+        assert_eq!((config.history.prefix.as_str(), config.history.restore_within), ("!", 300));
+        let config = eval_str("genie.setup { history = { prefix = \"h\", save = false, restore_within = 0 } }").unwrap();
+        assert_eq!(config.history.prefix, "h");
+        assert!(!config.history.save && config.history.enabled);
+        assert_eq!(config.history.restore_within, 0);
     }
 
     #[test]
