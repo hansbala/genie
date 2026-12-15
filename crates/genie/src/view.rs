@@ -2,9 +2,11 @@
 //! on a second glass card below it, in SF Pro, following the system appearance and accent colour.
 
 use genie_core::{Action, Icon, Item};
+use std::borrow::Cow;
+
 use rune::{
-    Color, Cx, El, Key, KeyEvent, SurfaceFit, SystemMaterial, TextEdit, TextStyle, Tx, col, el, icon, row, text,
-    text_input,
+    Color, Cx, El, GrowthSpec, Key, KeyEvent, ScrollSpec, SurfaceFit, SystemMaterial, TextEdit, TextStyle, Tx, col, el, icon, row,
+    text, text_input,
 };
 
 use crate::{Genie, golink_ui, symbols};
@@ -42,6 +44,7 @@ const SECTION: TextStyle = TextStyle::new(11.0, 600.0);
 const CHIP: TextStyle = TextStyle::new(14.0, 500.0);
 
 /// Semantic colours for text on glass, as AppKit's label colours.
+#[derive(Clone, Copy)]
 struct Palette {
     label: Color,
     secondary: Color,
@@ -144,11 +147,32 @@ fn card(key: &str, p: &Palette) -> El {
 
 fn results(s: &Genie, p: &Palette) -> El {
     let mut card = card("results", p).padding(6.0);
-    let mut section = "";
-    // Long lists (a folder's contents) show a window of rows that follows the selection.
     let n = s.results.len();
-    let start = if n > LIST_ROWS { s.picked.saturating_sub(LIST_ROWS / 2).min(n - LIST_ROWS) } else { 0 };
-    for (i, item) in s.results.iter().enumerate().skip(start).take(LIST_ROWS) {
+    if n > LIST_ROWS {
+        // A long list (a folder, all go links): one heading, then a real scroll view that
+        // trackpads scroll and arrow keys keep the selection inside of. Rows are built only
+        // while on screen.
+        let heading = &s.results[0].section;
+        let palette = *p;
+        card = card
+            .child(row().h(28.0).px(12.0).center_y().child(text(heading.to_string()).font(SECTION).color(p.secondary)))
+            .child(
+                col().key("results-scroll").w_full().h(LIST_ROWS as f32 * ROW_H).scroll(ScrollSpec::default()).child(
+                    col().w_full().growth(GrowthSpec::default()).virtual_rows(
+                        n,
+                        ROW_H,
+                        |s: &Genie, i| s.results.get(i).map_or(Cow::Borrowed(""), |r| Cow::Borrowed(r.id.as_str())),
+                        move |s: &Genie, i| match s.results.get(i) {
+                            Some(item) => result_row(s, i, item, &palette),
+                            None => el(),
+                        },
+                    ),
+                ),
+            );
+        return with_hints(s, card, p);
+    }
+    let mut section = "";
+    for (i, item) in s.results.iter().enumerate() {
         if item.section != section {
             section = &item.section;
             card = card.child(
@@ -159,6 +183,11 @@ fn results(s: &Genie, p: &Palette) -> El {
         }
         card = card.child(result_row(s, i, item, p));
     }
+    with_hints(s, card, p)
+}
+
+/// The path explorer's and go links' key hints along the bottom of the results card.
+fn with_hints(s: &Genie, mut card: El, p: &Palette) -> El {
     if s.exploring() {
         card = card.child(hint_row(&[("↩", "Open"), ("⌘↩", "Show in Finder"), ("⇥", "Complete"), ("⇧⇥", "Up"), ("⇧⇧", "Quick Look")], p));
     }
@@ -312,31 +341,20 @@ fn emoji_grid(s: &Genie, p: &Palette) -> El {
     }
     let n = s.emojis.len();
     let rows = n.div_ceil(EMOJI_COLS);
-    let picked_row = s.picked / EMOJI_COLS;
-    // A window of rows that keeps the selection in view.
-    let first = picked_row.saturating_sub(EMOJI_ROWS / 2).min(rows.saturating_sub(EMOJI_ROWS));
-    let mut grid = col().key("emoji-grid").w_full().padding(6.0).gap(2.0);
-    for r in first..(first + EMOJI_ROWS).min(rows) {
-        let mut line = row().w_full().gap(2.0);
-        for i in (r * EMOJI_COLS)..((r + 1) * EMOJI_COLS).min(n) {
-            let on = i == s.picked;
-            line = line.child(
-                row()
-                    .key(format!("e{i}"))
-                    .size(EMOJI_TILE.0, EMOJI_TILE.1)
-                    .center()
-                    .radius(12.0)
-                    .fill(if on { p.accent } else { Color::TRANSPARENT })
-                    .hover_fill(if on { p.accent } else { p.tertiary.alpha(0.18) })
-                    .child(text(s.emojis[i].glyph.clone()).font(EMOJI))
-                    .on_press(move |s: &mut Genie, tx: &mut Tx| {
-                        s.picked = i;
-                        s.activate(tx);
-                    }),
-            );
-        }
-        grid = grid.child(line);
-    }
+    // A real scroll view of grid lines (trackpad, momentum), built only while on screen; arrow
+    // keys keep the selection inside it.
+    let palette = *p;
+    let grid = col()
+        .key("emoji-grid")
+        .w_full()
+        .h(EMOJI_ROWS.min(rows) as f32 * (EMOJI_TILE.1 + 2.0) + 12.0)
+        .scroll(ScrollSpec::default())
+        .child(col().w_full().padding(6.0).growth(GrowthSpec::default()).virtual_rows(
+            rows,
+            EMOJI_TILE.1 + 2.0,
+            |_: &Genie, r| Cow::Owned(emoji_row_key(r)),
+            move |s: &Genie, r| emoji_line(s, r, &palette),
+        ));
     let picked = &s.emojis[s.picked.min(n - 1)];
     let shortcode = picked.aliases.first().map(|a| format!(":{a}:")).unwrap_or_default();
     let mut words = picked.tags.join(", ");
@@ -361,6 +379,33 @@ fn emoji_grid(s: &Genie, p: &Palette) -> El {
         .child(hint_row(&[("↩", "Paste"), ("⌘↩", "Copy"), ("⌥↩", "Paste :shortcode:"), ("←↑↓→", "Move")], p))
 }
 
+pub fn emoji_row_key(row: usize) -> String {
+    format!("erow{row}")
+}
+
+fn emoji_line(s: &Genie, r: usize, p: &Palette) -> El {
+    let n = s.emojis.len();
+    let mut line = row().key(emoji_row_key(r)).w_full().pb(2.0).gap(2.0);
+    for i in (r * EMOJI_COLS)..((r + 1) * EMOJI_COLS).min(n) {
+        let on = i == s.picked;
+        line = line.child(
+            row()
+                .key(format!("e{i}"))
+                .size(EMOJI_TILE.0, EMOJI_TILE.1)
+                .center()
+                .radius(12.0)
+                .fill(if on { p.accent } else { Color::TRANSPARENT })
+                .hover_fill(if on { p.accent } else { p.tertiary.alpha(0.18) })
+                .child(text(s.emojis[i].glyph.clone()).font(EMOJI))
+                .on_press(move |s: &mut Genie, tx: &mut Tx| {
+                    s.picked = i;
+                    s.activate(tx);
+                }),
+        );
+    }
+    line
+}
+
 // ── Clipboard ────────────────────────────────────────────────────────────────────────────────
 
 /// Clipboard history: the entries on the left, the picked one's preview on the right.
@@ -369,14 +414,21 @@ fn clipboard(s: &Genie, p: &Palette) -> El {
         let message = if s.query.text.trim().is_empty() { "Nothing copied yet" } else { "No matches" };
         return card("clipboard", p).h(120.0).center().child(text(message).font(ROW_TITLE).color(p.secondary));
     }
-    // Keep the selection in view: a window of rows around it.
+    // A real scroll view (trackpad, momentum); arrow keys keep the selection inside it.
     let n = s.results.len();
-    let start = s.picked.saturating_sub(CLIP_ROWS / 2).min(n.saturating_sub(CLIP_ROWS));
-    let mut list = col().key("clips").w(WIDTH - PREVIEW_W - 1.0).padding(6.0).gap(1.0);
-    for i in start..(start + CLIP_ROWS).min(n) {
-        list = list.child(clip_row(s, i, &s.results[i], p));
-    }
     let height = (CLIP_ROWS.min(n) as f32 * (CLIP_ROW_H + 1.0) + 12.0).max(220.0);
+    let palette = *p;
+    let list = col().key("clips").w(WIDTH - PREVIEW_W - 1.0).h(height).scroll(ScrollSpec::default()).child(
+        col().w_full().padding(6.0).growth(GrowthSpec::default()).virtual_rows(
+            n,
+            CLIP_ROW_H + 1.0,
+            |s: &Genie, i| s.results.get(i).map_or(Cow::Borrowed(""), |r| Cow::Borrowed(r.id.as_str())),
+            move |s: &Genie, i| match s.results.get(i) {
+                Some(item) => col().w_full().pb(1.0).child(clip_row(s, i, item, &palette)),
+                None => el(),
+            },
+        ),
+    );
     card("clipboard", p)
         .child(
             row()
@@ -531,6 +583,14 @@ fn symbol_tile(name: &str) -> El {
     )
 }
 
+/// Scroll just enough to show the picked row (the list doesn't move while it's in view).
+fn reveal_picked(s: &Genie, tx: &mut Tx) {
+    if let Some(item) = s.results.get(s.picked) {
+        let scope = if s.in_clipboard() { "clips" } else { "results-scroll" };
+        tx.scroll_into_view_in(scope, item.id.clone());
+    }
+}
+
 /// Keys that arrive while nothing has focus (a click on the panel's background took it from
 /// the search field): give it back and handle the key as the field would.
 pub fn unfocused_key(s: &mut Genie, ev: &KeyEvent, tx: &mut Tx) -> bool {
@@ -560,11 +620,15 @@ fn on_key(s: &mut Genie, ev: &KeyEvent, tx: &mut Tx) -> bool {
         // A grid: arrows move in four directions (so ← → don't move the text caret here).
         let cols = EMOJI_COLS;
         let picked = s.picked;
+        let moved = |s: &mut Genie, to: usize, tx: &mut Tx| {
+            s.picked = to;
+            tx.scroll_into_view_in("emoji-grid", emoji_row_key(to / cols));
+        };
         match ev.key {
-            Key::Right if n > 0 => s.picked = (picked + 1).min(n - 1),
-            Key::Left => s.picked = picked.saturating_sub(1),
-            Key::Down if n > 0 => s.picked = (picked + cols).min(n - 1),
-            Key::Up => s.picked = picked.saturating_sub(cols),
+            Key::Right if n > 0 => moved(s, (picked + 1).min(n - 1), tx),
+            Key::Left => moved(s, picked.saturating_sub(1), tx),
+            Key::Down if n > 0 => moved(s, (picked + cols).min(n - 1), tx),
+            Key::Up => moved(s, picked.saturating_sub(cols), tx),
             Key::Enter if n > 0 => {
                 let glyph = s.emojis[picked.min(n - 1)].glyph.clone();
                 let shortcode = s.emojis[picked.min(n - 1)].aliases.first().map(|a| format!(":{a}:"));
@@ -584,10 +648,12 @@ fn on_key(s: &mut Genie, ev: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Down if n > 0 => {
             s.picked = (s.picked + 1) % n;
             s.request_icons();
+            reveal_picked(s, tx);
         }
         Key::Up if n > 0 => {
             s.picked = (s.picked + n - 1) % n;
             s.request_icons();
+            reveal_picked(s, tx);
         }
         // Clipboard: ⌘↩ copies without pasting, ⌘⌫ forgets the entry, Esc closes.
         Key::Enter if ev.mods.cmd && clipboard => {

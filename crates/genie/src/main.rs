@@ -961,6 +961,17 @@ fn main() {
             ("welcome", |s| scene(s, "welcome")),
             ("google", |s| scene(s, "g ")),
             ("clipboard", clipboard_scene),
+            ("clipboard-many", |s| {
+                clipboard_scene(s);
+                if let Some(history) = &mut s.history {
+                    for i in (1..=40).rev() {
+                        history
+                            .add(NewClip { text: Some(format!("Copied line number {i}")), app_name: "Notes".into(), ..NewClip::default() })
+                            .ok();
+                    }
+                }
+                s.rerun();
+            }),
             ("golinks", |s| golinks_scene(s, "go/")),
             ("golinks-args", |s| golinks_scene(s, "go/prs/bradfitz")),
             ("golinks-missing", |s| golinks_scene(s, "go/roadmap")),
