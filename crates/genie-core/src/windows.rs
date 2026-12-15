@@ -206,9 +206,17 @@ pub struct WindowCommands {
 impl WindowCommands {
     pub fn query(&mut self, query: &Query<'_>, out: &mut Vec<Item>) {
         let pattern = Fuzzy::pattern(query.text);
+        let typed: Vec<String> = query.text.split_whitespace().map(str::to_lowercase).collect();
         for &command in WindowCommand::ALL {
+            // Every typed word must start a word of the name or an alias ("left", "max", "next
+            // disp"), so everyday searches ("saf") don't turn up "Left Half" by scattered letters.
+            let starts_words = |name: &str| {
+                let words: Vec<String> = name.split_whitespace().map(str::to_lowercase).collect();
+                typed.iter().all(|t| words.iter().any(|w| w.starts_with(t.as_str())))
+            };
             let best = std::iter::once(command.title())
                 .chain(command.aliases().iter().copied())
+                .filter(|name| starts_words(name))
                 .filter_map(|name| self.fuzzy.score(&pattern, query.text, name))
                 .max();
             if let Some(score) = best {
@@ -281,6 +289,19 @@ mod tests {
         let moved = WindowCommand::move_between(half, laptop, monitor);
         assert_eq!(moved.x, 1440.0 + 1280.0);
         assert_eq!((moved.w, moved.h), (720.0, 875.0));
+    }
+
+    #[test]
+    fn commands_match_by_word_starts() {
+        let titles = |q: &str| {
+            let mut out = Vec::new();
+            WindowCommands::default().query(&Query::new(q), &mut out);
+            out.into_iter().map(|i| i.title).collect::<Vec<_>>()
+        };
+        assert!(titles("saf").is_empty(), "{:?}", titles("saf"));
+        assert!(titles("left").contains(&"Left Half".to_owned()));
+        assert!(titles("max").contains(&"Maximize".to_owned()));
+        assert!(titles("next disp").contains(&"Next Display".to_owned()));
     }
 
     #[test]

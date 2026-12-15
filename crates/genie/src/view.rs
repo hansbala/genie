@@ -66,7 +66,14 @@ pub fn view(s: &Genie, cx: &mut Cx<Genie>) -> El {
     if let Some(form) = &s.form {
         return col().w_full().padding(MARGIN).gap(10.0).child(form_bar(form, &p)).child(golink_form(form, &p));
     }
-    let mut root = col().w_full().padding(MARGIN).gap(10.0).child(search_bar(s, &p));
+    // A click anywhere that isn't a row (a heading, the gaps, the card's edge) keeps the keyboard
+    // in the search field, so arrows and typing still work.
+    let mut root = col()
+        .w_full()
+        .padding(MARGIN)
+        .gap(10.0)
+        .on_press(|_: &mut Genie, tx: &mut Tx| tx.focus("query", false))
+        .child(search_bar(s, &p));
     if s.in_emoji() {
         root = root.child(emoji_grid(s, &p));
     } else if s.in_clipboard() {
@@ -522,6 +529,27 @@ fn symbol_tile(name: &str) -> El {
             .center()
             .child(icon(art, 15.0).color(Color::WHITE)),
     )
+}
+
+/// Keys that arrive while nothing has focus (a click on the panel's background took it from
+/// the search field): give it back and handle the key as the field would.
+pub fn unfocused_key(s: &mut Genie, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.form.is_some() {
+        tx.focus(crate::golink_ui::FIELDS[0], false);
+        return false;
+    }
+    tx.focus("query", false);
+    match &ev.key {
+        Key::Text(typed) if !ev.mods.cmd && !ev.mods.ctrl => {
+            s.type_text(typed);
+            true
+        }
+        Key::Enter => {
+            s.activate(tx);
+            true
+        }
+        _ => on_key(s, ev, tx),
+    }
 }
 
 fn on_key(s: &mut Genie, ev: &KeyEvent, tx: &mut Tx) -> bool {

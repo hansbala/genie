@@ -624,6 +624,13 @@ impl Genie {
         self.rerun();
     }
 
+    /// Typed text that arrived while the search field didn't have focus: add it to the query.
+    pub fn type_text(&mut self, typed: &str) {
+        let text = format!("{}{typed}", self.query.text);
+        self.set_query(text);
+        self.query_changed();
+    }
+
     fn set_query(&mut self, text: String) {
         let end = text.len();
         self.query = TextEdit::new(text);
@@ -942,6 +949,7 @@ fn main() {
     }
     let spec = AppSpec::<Genie> {
         setup: Some(Genie::connect_icons),
+        on_key: Some(view::unfocused_key),
         scenes: &[
             ("empty", |s| scene(s, "")),
             ("apps", |s| scene(s, "saf")),
