@@ -82,7 +82,7 @@ then one key: a letter or digit, `space`, `enter`, `tab`, `escape`, `backspace`,
 | `emoji.hotkey` | shortcut | `""` | Opens the emoji picker. `"ctrl+cmd+space"` takes over from macOS's Emoji & Symbols viewer. |
 | `history.enabled` | bool | `true` | Remember what you type: <kbd>↑</kbd> in an empty search (or <kbd>⌘</kbd><kbd>↑</kbd> / <kbd>⌘</kbd><kbd>↓</kbd> any time) steps through past searches, and `history.prefix` (`!`) searches them. Clipboard searches are never recorded. **Clear Query History** forgets them. |
 | `history.save` | bool | `true` | Keep the history across restarts, in `history.db` (readable only by you). `false`: in memory until Genie quits. |
-| `history.restore_within` | number | `300` | Reopening Genie within this many seconds brings back your last search, selected, so typing replaces it. `0` turns it off. |
+| `history.restore_within` | number | `0` | Reopening Genie within this many seconds brings back your last search, selected, so typing replaces it (`300` = 5 minutes). `0` always opens empty. |
 | `history.max_items` | number | `200` | Most past searches kept. |
 | `history.prefix` | text | `"!"` | Searches past searches. A symbol works on its own (`!rust`); a word needs a space (`h rust`). `""` turns it off. |
 | `golinks` | path or URL, or a list of them | `"~/.config/genie/golinks.lua"` | Go links files, and Tailscale golink servers (`"http://go"`) (below). New links are saved to the first file listed; missing files are skipped. |

@@ -110,8 +110,8 @@ shortcuts (<kbd>⌃</kbd><kbd>⌥</kbd> + arrows). Pressing a half again cycles 
 
 ### Pick up where you left off
 
-<kbd>↑</kbd> in an empty search brings back what you typed before, and `!` searches it. Reopen
-Genie within 5 minutes and your last search is still there, ready to run again or type over.
+<kbd>↑</kbd> in an empty search brings back what you typed before, and `!` searches it. You can
+also have Genie reopen on your last search, the way Spotlight does.
 
 <p align="center">
   <img src="docs/images/history.jpg" width="620" alt="Searching past queries">

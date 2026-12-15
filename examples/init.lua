@@ -75,8 +75,8 @@ genie.setup {
     -- false keeps it in memory until Genie quits.
     save = true,
     -- Reopening Genie within this many seconds brings back your last search, selected, so
-    -- typing replaces it. 0 turns this off.
-    restore_within = 300,
+    -- typing replaces it (300 = 5 minutes). 0 always opens empty.
+    restore_within = 0,
     max_items = 200,
     -- Typing this searches past searches ("!rust"). A word needs a space after it ("h rust");
     -- "" turns it off.

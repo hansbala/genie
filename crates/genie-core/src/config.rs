@@ -129,7 +129,7 @@ pub struct HistoryConfig {
     /// read it). Off keeps it in memory until Genie quits.
     pub save: bool,
     /// Reopening Genie within this many seconds brings back your last query, selected, so typing
-    /// replaces it. 0 turns this off.
+    /// replaces it (as Spotlight does; 300 is Alfred's option). 0, the default, opens empty.
     pub restore_within: u64,
     /// Most queries kept.
     pub max_items: usize,
@@ -140,7 +140,7 @@ pub struct HistoryConfig {
 
 impl Default for HistoryConfig {
     fn default() -> Self {
-        Self { enabled: true, save: true, restore_within: 300, max_items: 200, prefix: "!".into() }
+        Self { enabled: true, save: true, restore_within: 0, max_items: 200, prefix: "!".into() }
     }
 }
 
@@ -500,11 +500,11 @@ mod tests {
     fn history_defaults_and_overrides() {
         let config = eval_str("genie.setup {}").unwrap();
         assert!(config.history.enabled && config.history.save);
-        assert_eq!((config.history.prefix.as_str(), config.history.restore_within), ("!", 300));
-        let config = eval_str("genie.setup { history = { prefix = \"h\", save = false, restore_within = 0 } }").unwrap();
+        assert_eq!((config.history.prefix.as_str(), config.history.restore_within), ("!", 0));
+        let config = eval_str("genie.setup { history = { prefix = \"h\", save = false, restore_within = 300 } }").unwrap();
         assert_eq!(config.history.prefix, "h");
         assert!(!config.history.save && config.history.enabled);
-        assert_eq!(config.history.restore_within, 0);
+        assert_eq!(config.history.restore_within, 300);
     }
 
     #[test]
