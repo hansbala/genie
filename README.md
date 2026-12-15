@@ -113,13 +113,21 @@ Every option is documented in [docs/CONFIGURATION.md](docs/CONFIGURATION.md), an
 ## Set up with an AI agent
 
 Genie is configured entirely in plain files, so an AI coding agent (Claude Code, Codex, Cursor,
-opencode, …) can set it up for you. Point it at the reference and say what you want:
+opencode, …) can set it up for you. Copy this prompt, change the parts in `<…>`, and give it to
+your agent:
 
-> Read https://github.com/hansbala/genie/blob/main/docs/CONFIGURATION.md. Then set up my Genie
-> config in `~/.config/genie/init.lua`: use ⌘Space, turn on window management with my Rectangle
-> shortcuts from `~/workspace/dotfiles/rectangle/config.json`, and add go links for my GitHub PRs
-> and our Grafana logs to `~/workspace/dotfiles-private/golinks.lua`. Keep comments, and check
-> the Lua parses. Afterwards, tell me to run "Reload Genie Config".
+```text
+Read https://github.com/hansbala/genie/blob/main/docs/CONFIGURATION.md, the full reference
+for Genie's configuration.
+
+Then set up my Genie config in ~/.config/genie/init.lua:
+- <use ⌘Space to open Genie>
+- <turn on window management with my Rectangle shortcuts from ~/path/to/rectangle/config.json>
+- <add go links for my GitHub PRs and our Grafana logs to ~/path/to/private/golinks.lua>
+
+Keep my existing settings and comments, and check that every Lua file you touch parses.
+When you're done, tell me to run "Reload Genie Config" in Genie.
+```
 
 Good to know when an agent does this:
 
@@ -131,14 +139,9 @@ Good to know when an agent does this:
 
 ## Development
 
-```sh
-cargo run                     # run from source
-cargo test --workspace
-scripts/try-local.sh          # bundle and run in place of the installed app
-```
-
-Built with [Rune](https://github.com/anomalyco/rune). Releases are signed, notarized and
-published by CI: see [docs/RELEASING.md](docs/RELEASING.md).
+Built in Rust with [Rune](https://github.com/anomalyco/rune). See
+[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) to build, test and run it from source, and
+[docs/RELEASING.md](docs/RELEASING.md) for how releases are signed and published.
 
 ## License
 
