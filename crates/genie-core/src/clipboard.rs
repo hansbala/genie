@@ -391,7 +391,7 @@ impl Clip {
             id: format!("clip:{}", self.id),
             title: self.title(),
             subtitle,
-            section: "Clipboard",
+            section: "Clipboard".into(),
             icon,
             action: Action::PasteClip(self.id),
             tier: Tier::Match,

@@ -3,5 +3,6 @@
 pub mod apps;
 pub mod calc;
 pub mod files;
+pub mod paths;
 pub mod system;
 pub mod web;

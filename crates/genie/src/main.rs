@@ -372,8 +372,31 @@ impl Genie {
     }
 
     fn set_query(&mut self, text: String) {
+        let end = text.len();
         self.query = TextEdit::new(text);
+        self.query.set_caret(end);
         self.query.focused = true;
+    }
+
+    /// The query browses folders (`/…` or `~/…`).
+    pub fn exploring(&self) -> bool {
+        self.mode.is_none() && genie_core::providers::paths::is_path_query(self.query.text.trim())
+    }
+
+    /// ⇥: complete the picked entry into the query (folders get a `/`, so the next list is
+    /// their contents).
+    pub fn complete_path(&mut self) {
+        let Some(path) = self.results.get(self.picked).and_then(Item::path).map(PathBuf::from) else { return };
+        self.set_query(genie_core::providers::paths::completion(&path));
+        self.query_changed();
+    }
+
+    /// ⇧⇥: up one folder.
+    pub fn path_up(&mut self) {
+        if let Some(parent) = genie_core::providers::paths::parent(self.query.text.trim()) {
+            self.set_query(parent);
+            self.query_changed();
+        }
     }
 
     pub fn request_icons(&mut self) {
@@ -499,7 +522,7 @@ fn warning(id: &str, title: &str, detail: &str, action: Action) -> Item {
         id: id.into(),
         title: title.into(),
         subtitle: detail.into(),
-        section: "Genie",
+        section: "Genie".into(),
         icon: Icon::Symbol("warning"),
         action,
         tier: Tier::Intent,
@@ -631,6 +654,8 @@ fn main() {
             ("welcome", |s| scene(s, "welcome")),
             ("google", |s| scene(s, "g ")),
             ("clipboard", clipboard_scene),
+            ("paths", |s| scene(s, "/Applications/")),
+            ("paths-filter", |s| scene(s, "~/Desk")),
             ("clipboard-image", |s| {
                 clipboard_scene(s);
                 s.picked = 3;

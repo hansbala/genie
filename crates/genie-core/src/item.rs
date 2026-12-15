@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 /// One row in the results list.
@@ -9,7 +10,8 @@ pub struct Item {
     /// Secondary text after the title; empty for none.
     pub subtitle: String,
     /// Heading the row is grouped under ("Applications", "Calculator", ...).
-    pub section: &'static str,
+    /// A fixed name, or one made per query (the path explorer's folder).
+    pub section: Cow<'static, str>,
     pub icon: Icon,
     pub action: Action,
     pub tier: Tier,

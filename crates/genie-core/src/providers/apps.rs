@@ -133,7 +133,7 @@ impl Provider for Apps {
                 id: format!("app:{}", app.path.display()),
                 title: app.name.clone(),
                 subtitle: String::new(),
-                section: "Applications",
+                section: "Applications".into(),
                 icon: Icon::File(app.path.clone()),
                 action: Action::Open(app.path.clone()),
                 tier: Tier::Match,

@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use crate::providers::paths::{self, Explorer};
 use crate::providers::{apps::Apps, calc::Calc, files::Files, system::System, web::Web};
 use crate::{Config, Item, Provider, Query, Tier};
 
@@ -12,6 +13,8 @@ pub struct Engine {
     providers: Vec<Box<dyn Provider>>,
     /// Kept apart from `providers` for search modes (`g ` → Google).
     web: Web,
+    /// Queries starting with `/` or `~` browse folders instead of searching.
+    explorer: Explorer,
     max_results: usize,
     scratch: Vec<Item>,
 }
@@ -24,7 +27,13 @@ impl Engine {
             Box::new(System::default()),
             Box::new(Files::new(&config.files, notify)),
         ];
-        Self { providers, web: Web::new(&config.web), max_results: config.max_results.max(1), scratch: Vec::new() }
+        Self {
+            providers,
+            web: Web::new(&config.web),
+            explorer: Explorer::default(),
+            max_results: config.max_results.max(1),
+            scratch: Vec::new(),
+        }
     }
 
     /// Results for `raw`, best first and grouped by section. An empty query has no results.
@@ -32,6 +41,9 @@ impl Engine {
         let query = Query::new(raw);
         if query.text.is_empty() {
             return Vec::new();
+        }
+        if paths::is_path_query(query.text) {
+            return self.explorer.query(query.text);
         }
         self.scratch.clear();
         for provider in &mut self.providers {
@@ -66,6 +78,7 @@ impl Engine {
 
     /// The launcher is about to show.
     pub fn refresh(&mut self) {
+        self.explorer.forget();
         for provider in &mut self.providers {
             provider.refresh();
         }
@@ -75,10 +88,10 @@ impl Engine {
 /// Rows of one section together, sections in the order their best row ranked, rows in rank order:
 /// what the list shows and what arrow keys walk.
 fn group_by_section(ranked: &[Item]) -> Vec<Item> {
-    let mut sections: Vec<&'static str> = Vec::new();
+    let mut sections: Vec<&str> = Vec::new();
     for item in ranked {
-        if !sections.contains(&item.section) {
-            sections.push(item.section);
+        if !sections.contains(&item.section.as_ref()) {
+            sections.push(&item.section);
         }
     }
     sections.iter().flat_map(|&section| ranked.iter().filter(move |i| i.section == section).cloned()).collect()
@@ -94,7 +107,7 @@ mod tests {
             id: id.into(),
             title: id.into(),
             subtitle: String::new(),
-            section,
+            section: section.into(),
             icon: Icon::None,
             action: Action::Quit,
             tier: Tier::Match,
@@ -115,9 +128,9 @@ mod tests {
         config.files.enabled = false;
         let mut engine = Engine::new(&config, Arc::new(|| {}));
         engine.wait_ready("2+2");
-        let sections: Vec<_> = engine.search("2+2").into_iter().map(|i| i.section).collect();
-        assert_eq!(sections.first(), Some(&"Calculator"));
-        assert_eq!(sections.last(), Some(&"Web"));
+        let sections: Vec<_> = engine.search("2+2").into_iter().map(|i| i.section.into_owned()).collect();
+        assert_eq!(sections.first().map(String::as_str), Some("Calculator"));
+        assert_eq!(sections.last().map(String::as_str), Some("Web"));
     }
 
     #[test]
@@ -129,7 +142,7 @@ mod tests {
         engine.wait_ready("a");
         let results = engine.search("a");
         assert_eq!(results.len(), 2);
-        assert_eq!(results.last().map(|i| i.section), Some("Web"));
+        assert_eq!(results.last().map(|i| i.section.as_ref()), Some("Web"));
     }
 
     #[test]

@@ -51,7 +51,7 @@ impl Provider for Calc {
             id: "calc".into(),
             title: if approx { format!("≈ {result}") } else { result.clone() },
             subtitle: format!("{input}  ·  ↩ to copy"),
-            section: "Calculator",
+            section: "Calculator".into(),
             action: Action::Copy(result),
             icon: calculator_icon(),
             tier: Tier::Intent,

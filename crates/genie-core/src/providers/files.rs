@@ -198,7 +198,7 @@ impl Provider for Files {
                 id: format!("file:{}", path.display()),
                 title: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
                 subtitle: location(&path),
-                section: "Files",
+                section: "Files".into(),
                 icon: Icon::File(path.clone()),
                 action: Action::Open(path),
                 tier: Tier::Match,

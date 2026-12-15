@@ -32,6 +32,9 @@ genie.setup {
     max_results = 5,
   },
 
+  -- Type a path ("/Applications/", "~/Desk") to browse folders: ↩ opens in Finder,
+  -- ⇥ completes into the selected folder, ⇧⇥ goes up.
+
   -- Clipboard history: text, images and copied files, kept on this Mac only.
   -- ↩ pastes into the app you were using (needs Accessibility), ⌘↩ copies, ⌘⌫ deletes.
   -- Type "clip" and a space in Genie to get here too.

@@ -49,7 +49,7 @@ impl Provider for System {
                 id: format!("command:{}", command.title),
                 title: command.title.into(),
                 subtitle: command.subtitle.into(),
-                section: command.section,
+                section: command.section.into(),
                 icon: Icon::Symbol(command.symbol),
                 action: command.action.clone(),
                 tier: Tier::Match,

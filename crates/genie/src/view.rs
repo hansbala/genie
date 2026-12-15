@@ -17,6 +17,8 @@ pub const ICON: f32 = 28.0;
 
 /// Width of the clipboard preview pane (and of the image previews loaded for it).
 pub const PREVIEW_W: f32 = 340.0;
+/// Rows shown at once in the main list; longer lists scroll with the selection.
+const LIST_ROWS: usize = 10;
 /// Clipboard rows shown at once; the list scrolls with the selection.
 const CLIP_ROWS: usize = 9;
 const CLIP_ROW_H: f32 = 44.0;
@@ -125,9 +127,12 @@ fn card(key: &str, p: &Palette) -> El {
 fn results(s: &Genie, p: &Palette) -> El {
     let mut card = card("results", p).padding(6.0);
     let mut section = "";
-    for (i, item) in s.results.iter().enumerate() {
+    // Long lists (a folder's contents) show a window of rows that follows the selection.
+    let n = s.results.len();
+    let start = if n > LIST_ROWS { s.picked.saturating_sub(LIST_ROWS / 2).min(n - LIST_ROWS) } else { 0 };
+    for (i, item) in s.results.iter().enumerate().skip(start).take(LIST_ROWS) {
         if item.section != section {
-            section = item.section;
+            section = &item.section;
             card = card.child(
                 row().key(format!("section:{section}")).h(28.0).px(12.0).center_y().child(
                     text(section).font(SECTION).color(p.secondary),
@@ -135,6 +140,9 @@ fn results(s: &Genie, p: &Palette) -> El {
             );
         }
         card = card.child(result_row(s, i, item, p));
+    }
+    if s.exploring() {
+        card = card.child(hint_row(&[("↩", "Open"), ("⌘↩", "Show in Finder"), ("⇥", "Complete"), ("⇧⇥", "Up"), ("⇧⇧", "Quick Look")], p));
     }
     card
 }
@@ -266,26 +274,23 @@ fn preview(s: &Genie, height: f32, p: &Palette) -> El {
     )
 }
 
-/// Keys that work here, along the bottom of the card.
+/// Keys that work in the clipboard, along the bottom of the card.
 fn hints(p: &Palette) -> El {
-    let hint = |keys: &str, what: &str| {
-        row()
-            .gap(5.0)
-            .center_y()
-            .child(text(keys.to_owned()).font(TextStyle::new(11.5, 600.0)).color(p.secondary))
-            .child(text(what.to_owned()).font(TextStyle::new(11.5, 400.0)).color(p.tertiary))
-    };
-    row()
-        .key("hints")
-        .w_full()
-        .h(30.0)
-        .px(16.0)
-        .gap(18.0)
-        .center_y()
-        .child(hint("↩", "Paste"))
-        .child(hint("⌘↩", "Copy"))
-        .child(hint("⇧⇧", "Quick Look"))
-        .child(hint("⌘⌫", "Delete"))
+    hint_row(&[("↩", "Paste"), ("⌘↩", "Copy"), ("⇧⇧", "Quick Look"), ("⌘⌫", "Delete")], p)
+}
+
+fn hint_row(hints: &[(&str, &str)], p: &Palette) -> El {
+    let mut bar = row().key("hints").w_full().h(30.0).px(10.0).gap(18.0).center_y();
+    for (keys, what) in hints {
+        bar = bar.child(
+            row()
+                .gap(5.0)
+                .center_y()
+                .child(text((*keys).to_owned()).font(TextStyle::new(11.5, 600.0)).color(p.secondary))
+                .child(text((*what).to_owned()).font(TextStyle::new(11.5, 400.0)).color(p.tertiary)),
+        );
+    }
+    bar
 }
 
 fn row_icon(s: &Genie, icon_kind: &Icon) -> El {
@@ -353,6 +358,9 @@ fn on_key(s: &mut Genie, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
         }
         Key::Backspace if ev.mods.cmd && clipboard => s.delete_picked_clip(),
+        // Path explorer: ⇥ completes the picked entry, ⇧⇥ goes up a folder.
+        Key::Tab if s.exploring() && ev.mods.shift => s.path_up(),
+        Key::Tab if s.exploring() => s.complete_path(),
         Key::Escape if clipboard => s.hide(tx),
         // In a search mode, Backspace on an empty query and Esc leave the mode first.
         Key::Backspace if s.mode.is_some() && s.query.text.is_empty() => s.exit_mode(),
