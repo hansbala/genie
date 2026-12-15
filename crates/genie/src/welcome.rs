@@ -282,6 +282,8 @@ pub fn scene(w: &mut Welcome, step: usize) {
         icon.wait().ok();
     }
     w.step = step;
+    // Shown, so `--desktop` renders (README screenshots) composite it over the backdrop.
+    w.me.open();
 }
 
 pub fn on_key(s: &mut Welcome, ev: &KeyEvent, tx: &mut Tx) -> bool {

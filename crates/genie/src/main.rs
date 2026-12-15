@@ -990,6 +990,8 @@ fn scene(s: &mut Genie, query: &str) {
     s.connect_icons(Arc::new(|| {}));
     s.set_query(query.to_owned());
     s.query_changed();
+    // Shown, so `--desktop` renders (README screenshots) composite it over the backdrop.
+    s.me.open();
     for icon in s.icons.values() {
         icon.wait().ok();
     }
@@ -1048,6 +1050,7 @@ fn clipboard_scene(s: &mut Genie) {
     s.set_query(String::new());
     s.picked = 0;
     s.rerun();
+    s.me.open();
     for _ in 0..2 {
         for icon in s.icons.values().chain(s.previews.values()) {
             icon.wait().ok();
@@ -1134,6 +1137,14 @@ fn main() {
                 s.last_query = Some(("g rust lifetimes".into(), Instant::now()));
                 scene(s, "");
                 s.restore_last_query();
+            }),
+            ("history-search", |s| {
+                if let Some(history) = &mut s.queries {
+                    for q in ["~/Downloads/", "g rust lifetimes", "15% of 80", "go/standup", ":tada", "safari", "5 km to mi"] {
+                        history.record(q).ok();
+                    }
+                }
+                scene(s, "!");
             }),
             ("history", |s| {
                 if let Some(history) = &mut s.queries {

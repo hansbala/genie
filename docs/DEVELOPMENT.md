@@ -64,8 +64,17 @@ cargo run -- --snap /tmp/out.png --scene emoji --theme light
 Launcher scenes: `empty`, `apps`, `calc`, `web`, `google`, `system`, `power`, `files`,
 `welcome`, `showcase`, `paths`, `paths-filter`, `windows`, `clipboard`, `clipboard-image`,
 `emoji`, `emoji-search`, `golinks`, `golinks-args`, `golinks-missing`, `golinks-form`,
-`golinks-taken`. Welcome window: `hello`, `shortcut`, `waiting`, `settings`, `done`. They're
+`golinks-taken`, `history`, `history-search`, `history-restore`, `clipboard-many`. Welcome window: `hello`, `shortcut`, `waiting`, `settings`, `done`. They're
 listed in `main.rs` (`AppSpec::scenes`). Headless renders draw Liquid Glass as flat grey.
+
+The README's screenshots (`docs/images/*.jpg`) are these scenes rendered over a grey backdrop
+with default settings, so none of your own files or config show up. Regenerate them after UI
+changes:
+
+```sh
+scripts/readme-screenshots.sh          # all of them
+scripts/readme-screenshots.sh emoji    # one
+```
 
 ## Conventions
 

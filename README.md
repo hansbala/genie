@@ -29,47 +29,110 @@ brew install --cask hansbala/tap/genie
 Homebrew asks once whether to trust the cask: answer `y`. Genie opens a short welcome that
 sets your shortcut and permissions, then lives in your menu bar.
 
-## What it does
+## Features
 
-**Find anything.** Apps, files and folders as you type, ranked so the right one is first.
-Type a path like `~/Desktop/` or `/Applications/` to browse folders live, and ⇥ to drill in.
+### Find anything
 
-**Clipboard history.** <kbd>⌘</kbd><kbd>⇧</kbd><kbd>C</kbd> brings back everything you copied,
-including text, images and files, with fuzzy search and a preview. ↩ pastes it straight into the app
-you're using.
+Apps, files and folders as you type, ranked so the one you want is first. Type a few letters
+and press <kbd>↩</kbd>.
 
-**Calculate.** Sums, percentages and unit conversions appear as you type: `15% of 80`,
-`5 km to mi`, `2 hours 30 minutes in minutes`.
+<p align="center">
+  <img src="docs/images/apps.jpg" width="620" alt="Genie finding Safari">
+</p>
 
-**Emoji.** Type `:` and a word (`:party`, `:+1`) for a grid of emoji. ↩ pastes it where
-you're typing, and your recent ones come first.
+### Browse folders
 
-**Go links.** `go/prs`, `go/logs`, `go/standup`: short names for long URLs, with arguments
-(`go/prs/bradfitz`). Kept in a Lua file you control, so private links can stay private.
+Type a path like `~/Desktop/` or `/Applications/` to look through folders without opening
+Finder. <kbd>⇥</kbd> goes into a folder, <kbd>⇧</kbd><kbd>⇥</kbd> back out, and
+<kbd>⇧</kbd><kbd>⇧</kbd> previews the selected file with Quick Look.
+
+<p align="center">
+  <img src="docs/images/paths.jpg" width="620" alt="Browsing /Applications">
+</p>
+
+### Clipboard history
+
+<kbd>⌘</kbd><kbd>⇧</kbd><kbd>C</kbd> brings back everything you copied: text, links, images
+and files, with search and a preview. <kbd>↩</kbd> pastes it straight into the app you're
+using. It never leaves your Mac.
+
+<p align="center">
+  <img src="docs/images/clipboard.jpg" width="620" alt="Clipboard history with an image preview">
+</p>
+
+### Calculate
+
+Sums, percentages and unit conversions appear as you type: `15% of 80`, `5 km to mi`,
+`2 hours 30 minutes in minutes`. <kbd>↩</kbd> copies the answer.
+
+<p align="center">
+  <img src="docs/images/calculator.jpg" width="620" alt="Converting kilometres to miles">
+</p>
+
+### Emoji
+
+Type `:` and a word (`:party`, `:+1`) for a grid of emoji. <kbd>↩</kbd> pastes it where you're
+typing, and your recent ones come first.
+
+<p align="center">
+  <img src="docs/images/emoji.jpg" width="620" alt="The emoji picker">
+</p>
+
+### Go links
+
+`go/prs`, `go/logs`, `go/standup`: short names for long URLs, with arguments
+(`go/prs/bradfitz`). They live in a Lua file you control, so private links stay private.
 **Create Go Link** fills in the URL from your browser, and a Tailscale
 [golink](https://github.com/tailscale/golink) server's links show up beside yours.
 
-**Search the web.** Type `g` and a space for Google, `gh` for GitHub, `yt` for YouTube, `w` for
-Wikipedia, or add your own.
-
-**Snap windows.** Halves, quarters, thirds, maximize, center and next display, with
-Rectangle's shortcuts (<kbd>⌃</kbd><kbd>⌥</kbd> + arrows). Turn it on in the welcome window.
-
-**Control your Mac.** Lock, sleep, screen saver, restart, shut down and log out, all by name.
-
-**Pick up where you left off.** <kbd>↑</kbd> in an empty search brings back what you typed
-before, and `!` searches it. Reopen Genie within 5 minutes and your last search is still there.
-
-**Native and private.** Written in Rust and drawn with Liquid Glass. It follows light and dark
-mode and your accent colour. Your clipboard history and searches never leave your Mac.
-
 <p align="center">
-  <img src="docs/images/clipboard.jpg" width="49%" alt="Clipboard history with preview">
-  <img src="docs/images/paths.jpg" width="49%" alt="Browsing /Applications">
+  <img src="docs/images/golinks.jpg" width="620" alt="Go links">
 </p>
+
+### Search the web
+
+Type `g` and a space for Google, `gh` for GitHub, `yt` for YouTube or `w` for Wikipedia, then
+your search. Add any site that has a search URL.
+
 <p align="center">
-  <img src="docs/images/calculator.jpg" width="49%" alt="Unit conversion">
-  <img src="docs/images/welcome.jpg" width="49%" alt="The welcome window">
+  <img src="docs/images/web.jpg" width="620" alt="Searching Google">
+</p>
+
+### Snap windows
+
+Halves, quarters, thirds, maximize, center and next display, by name or with Rectangle's
+shortcuts (<kbd>⌃</kbd><kbd>⌥</kbd> + arrows). Pressing a half again cycles its width
+½ → ⅔ → ⅓. Turn it on in the welcome window.
+
+<p align="center">
+  <img src="docs/images/windows.jpg" width="620" alt="Window commands">
+</p>
+
+### Pick up where you left off
+
+<kbd>↑</kbd> in an empty search brings back what you typed before, and `!` searches it. Reopen
+Genie within 5 minutes and your last search is still there, ready to run again or type over.
+
+<p align="center">
+  <img src="docs/images/history.jpg" width="620" alt="Searching past queries">
+</p>
+
+### Control your Mac
+
+Lock the screen, sleep, start the screen saver, restart, shut down or log out, all by name.
+
+<p align="center">
+  <img src="docs/images/system.jpg" width="620" alt="Lock Screen">
+</p>
+
+### Ready in a minute
+
+A short welcome sets your shortcut, starts Genie at login and walks you through the two
+permissions it can use. Written in Rust and drawn with Liquid Glass, it follows light and dark
+mode and your accent colour.
+
+<p align="center">
+  <img src="docs/images/welcome.jpg" width="460" alt="The welcome window">
 </p>
 
 ## Keys
@@ -83,70 +146,31 @@ mode and your accent colour. Your clipboard history and searches never leave you
 | <kbd>⇧</kbd><kbd>⇧</kbd> | Quick Look the selected file or image |
 | <kbd>⇥</kbd> / <kbd>⇧</kbd><kbd>⇥</kbd> | Into / out of a folder while browsing a path |
 | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Window halves (when window management is on) |
-| <kbd>:</kbd> | Emoji picker (↩ pastes, <kbd>⌘</kbd><kbd>↩</kbd> copies) |
+| <kbd>:</kbd> | Emoji picker (<kbd>↩</kbd> pastes, <kbd>⌘</kbd><kbd>↩</kbd> copies) |
 | <kbd>↑</kbd> (empty search), <kbd>⌘</kbd><kbd>↑</kbd> <kbd>⌘</kbd><kbd>↓</kbd> | Step through past searches (`!` searches them) |
 | <kbd>⌘</kbd><kbd>1</kbd>–<kbd>9</kbd> | Pick a result directly |
 | <kbd>Esc</kbd> | Leave a mode, then close |
 
 ## Make it yours
 
-Genie is configured in Lua, in `~/.config/genie/init.lua`. Search **Edit Genie Config** to
-open a commented starter, then **Reload Genie Config** to apply changes.
-
-```lua
-require("genie").setup {
-  hotkey = "cmd+space",
-  menubar = true,
-  launch_at_login = true,
-
-  clipboard = { hotkey = "cmd+shift+c", max_items = 10000, keep_days = 60 },
-
-  files = { dirs = { "~" }, exclude = { "Archive" } },
-
-  web = {
-    default = "g",
-    engines = {
-      rs = { name = "docs.rs", url = "https://docs.rs/releases/search?query=%s" },
-    },
-  },
-}
-```
-
-Every option is documented in [docs/CONFIGURATION.md](docs/CONFIGURATION.md), and the starter
-[`examples/init.lua`](examples/init.lua) has comments for each.
+Search **Edit Genie Config** in Genie to open a commented starter config, and **Reload Genie
+Config** to apply your changes. Every option is in
+[docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
 ## Set up with an AI agent
 
-Genie is configured entirely in plain files, so an AI coding agent (Claude Code, Codex, Cursor,
-opencode, …) can set it up for you. Copy this prompt, change the parts in `<…>`, and give it to
-your agent:
+Genie is configured in plain files, so an AI coding agent (Claude Code, Codex, Cursor,
+opencode, …) can set it up for you. Paste this into your agent:
 
 ```text
-Read https://github.com/hansbala/genie/blob/main/docs/CONFIGURATION.md, the full reference
-for Genie's configuration.
+Help me set up Genie, a launcher for macOS. Its configuration is documented at
+https://github.com/hansbala/genie/blob/main/docs/CONFIGURATION.md — read it first.
 
-Then set up my Genie config in ~/.config/genie/init.lua:
-- <use ⌘Space to open Genie>
-- <turn on window management with my Rectangle shortcuts from ~/path/to/rectangle/config.json>
-- <add go links for my GitHub PRs and our Grafana logs to ~/path/to/private/golinks.lua>
-
-Keep my existing settings and comments, and check that every Lua file you touch parses.
-When you're done, tell me to run "Reload Genie Config" in Genie.
+Then ask me what I'd like Genie to do (for example its shortcut, web searches, go links,
+window management or clipboard history), and set that up in ~/.config/genie/init.lua.
+Keep any settings and comments already there, and check that every Lua file you change
+still parses. When you're done, tell me to run "Reload Genie Config" in Genie.
 ```
-
-Good to know when an agent does this:
-
-- `init.lua` is the only settings file; go links live in the file(s) named by `golinks`.
-- Unknown keys are errors, which makes mistakes visible: after Reload Genie Config, a broken
-  config shows its error as the first row in Genie.
-- Leave `~/Library/Application Support/com.hansbala.genie/` alone; it's Genie's state.
-- If your dotfiles use GNU Stow, keep Genie's files at `genie/.config/genie/` in the dotfiles repo.
-
-## Development
-
-Built in Rust with [Rune](https://github.com/anomalyco/rune). See
-[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) to build, test and run it from source, and
-[docs/RELEASING.md](docs/RELEASING.md) for how releases are signed and published.
 
 ## License
 
