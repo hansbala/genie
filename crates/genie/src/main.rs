@@ -3,7 +3,8 @@
 //! An accessory app (no Dock icon) with one launcher panel that a global shortcut toggles, and an
 //! optional menu bar icon. All search logic lives in `genie-core`; this crate is the Rune UI.
 
-// Only `system::lock` and `pasteboard` may use `unsafe` (calls into system frameworks).
+// Only `system::lock`, `pasteboard` and `window_manager` may use `unsafe` (calls into system
+// frameworks).
 #![deny(unsafe_code)]
 
 mod actions;
@@ -16,6 +17,8 @@ mod system;
 mod tray;
 mod view;
 mod welcome;
+#[allow(unsafe_code)]
+mod window_manager;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -94,6 +97,12 @@ pub struct Genie {
     clip_problem: Option<String>,
     /// Larger images for the clipboard preview pane, by file.
     pub previews: HashMap<PathBuf, Image>,
+    /// Window management: its settings, registered shortcuts, frames to restore, and why some
+    /// shortcuts couldn't register.
+    windows_config: config::WindowsConfig,
+    window_hotkeys: Vec<ShortcutId>,
+    restore: window_manager::Restore,
+    windows_problem: Option<String>,
 }
 
 impl Genie {
@@ -126,6 +135,52 @@ impl Genie {
             clip_hotkey_id: None,
             clip_problem: None,
             previews: HashMap::new(),
+            windows_config: config.config.windows.clone(),
+            window_hotkeys: Vec::new(),
+            restore: window_manager::Restore::default(),
+            windows_problem: None,
+        }
+    }
+
+    /// Turn window management on or off: its shortcuts and launcher commands, at once.
+    pub fn set_windows_enabled(&mut self, on: bool) {
+        for id in self.window_hotkeys.drain(..) {
+            self.me.unregister_shortcut(id).ok();
+        }
+        self.windows_problem = None;
+        self.windows_config.enabled = on;
+        self.engine.set_windows(on);
+        if !on {
+            return;
+        }
+        let bindings = match self.windows_config.bindings() {
+            Ok(bindings) => bindings,
+            Err(err) => {
+                self.windows_problem = Some(err);
+                return;
+            }
+        };
+        let mut taken = Vec::new();
+        for (command, accel) in bindings {
+            let Ok(shortcut) = accel.parse::<Shortcut>() else {
+                taken.push(format!("“{accel}” isn't a shortcut"));
+                continue;
+            };
+            match self.me.register_shortcut(shortcut, move |s: &mut Genie, _| s.run_window(command)) {
+                Ok(id) => self.window_hotkeys.push(id),
+                Err(_) => taken.push(welcome::caps(&accel).join("")),
+            }
+        }
+        if !taken.is_empty() {
+            let by = if window_manager::rectangle_running() { " (Rectangle is running and uses the same ones)" } else { "" };
+            self.windows_problem = Some(format!("Some window shortcuts are taken{by}: {}", taken.join(", ")));
+        }
+    }
+
+    /// Move or resize the front window.
+    pub fn run_window(&mut self, command: genie_core::windows::WindowCommand) {
+        if let Err(err) = window_manager::run(command, self.windows_config.gap, &mut self.restore) {
+            eprintln!("genie: {}: {err}", command.title());
         }
     }
 
@@ -254,6 +309,9 @@ impl Genie {
         }
         self.set_menubar(menubar);
         self.start_clipboard();
+        if self.windows_config.enabled {
+            self.set_windows_enabled(true);
+        }
     }
 
     /// Switch the global shortcut. On failure the previous one stays.
@@ -337,6 +395,9 @@ impl Genie {
             }
             if let Some(problem) = &self.hotkey_problem {
                 self.results.push(warning("hotkey", "Genie's shortcut isn't working — ↩ to fix", problem, Action::ShowWelcome));
+            }
+            if let Some(problem) = &self.windows_problem {
+                self.results.push(warning("windows", "Window shortcuts aren't all working — ↩ to edit init.lua", problem, Action::EditConfig));
             }
             if let Some(problem) = &self.clip_problem {
                 self.results.push(warning("clipboard", "Clipboard history isn't working — ↩ to edit init.lua", problem, Action::EditConfig));
@@ -655,6 +716,10 @@ fn main() {
             ("google", |s| scene(s, "g ")),
             ("clipboard", clipboard_scene),
             ("paths", |s| scene(s, "/Applications/")),
+            ("windows", |s| {
+                s.engine.set_windows(true);
+                scene(s, "half");
+            }),
             // For the README: apps and commands only, so no personal file names show.
             ("showcase", |s| {
                 let mut config = config::Config::default();

@@ -49,6 +49,8 @@ pub enum Action {
     PasteClip(i64),
     /// Open the launcher on the clipboard history.
     ShowClipboard,
+    /// Move or resize the front window.
+    Window(crate::windows::WindowCommand),
     ClearClipboard,
 }
 

@@ -44,6 +44,9 @@ you're using.
 **Search the web.** Type `g` and a space for Google, `gh` for GitHub, `yt` for YouTube, `w` for
 Wikipedia, or add your own.
 
+**Snap windows.** Halves, quarters, thirds, maximize, center and next display, with
+Rectangle's shortcuts (<kbd>⌃</kbd><kbd>⌥</kbd> + arrows). Turn it on in the welcome window.
+
 **Control your Mac.** Lock, sleep, screen saver, restart, shut down and log out, all by name.
 
 **Native and private.** Written in Rust and drawn with Liquid Glass. It follows light and dark
@@ -68,6 +71,7 @@ mode and your accent colour. Your clipboard history and searches never leave you
 | <kbd>⌘</kbd><kbd>↩</kbd> | Show in Finder (copy, in the clipboard) |
 | <kbd>⇧</kbd><kbd>⇧</kbd> | Quick Look the selected file or image |
 | <kbd>⇥</kbd> / <kbd>⇧</kbd><kbd>⇥</kbd> | Into / out of a folder while browsing a path |
+| <kbd>⌃</kbd><kbd>⌥</kbd><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Window halves (when window management is on) |
 | <kbd>⌘</kbd><kbd>1</kbd>–<kbd>9</kbd> | Pick a result directly |
 | <kbd>Esc</kbd> | Leave a mode, then close |
 

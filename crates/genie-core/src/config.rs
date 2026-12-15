@@ -24,6 +24,7 @@ pub struct Config {
     pub files: FilesConfig,
     pub web: WebConfig,
     pub clipboard: ClipboardConfig,
+    pub windows: WindowsConfig,
 }
 
 impl Default for Config {
@@ -37,6 +38,7 @@ impl Default for Config {
             files: FilesConfig::default(),
             web: WebConfig::default(),
             clipboard: ClipboardConfig::default(),
+            windows: WindowsConfig::default(),
         }
     }
 }
@@ -65,6 +67,36 @@ pub struct FilesConfig {
 impl Default for FilesConfig {
     fn default() -> Self {
         Self { enabled: true, dirs: vec!["~".into()], exclude: Vec::new(), max_results: 5 }
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WindowsConfig {
+    /// Snap windows with shortcuts and the "Left Half", "Maximize", ... commands. Off until you
+    /// turn it on (here or in the welcome window): its shortcuts would clash with Rectangle's.
+    pub enabled: bool,
+    /// Points between snapped windows and the screen edges.
+    pub gap: f64,
+    /// Shortcuts by command, over Rectangle's defaults: `{ left_half = "ctrl+alt+h" }`.
+    /// `""` turns one off.
+    pub hotkeys: BTreeMap<String, String>,
+}
+
+impl WindowsConfig {
+    /// Every command with its shortcut: Rectangle's defaults with the user's changes.
+    /// Errors name hotkey keys that aren't commands.
+    pub fn bindings(&self) -> Result<Vec<(crate::windows::WindowCommand, String)>, String> {
+        use crate::windows::WindowCommand;
+        if let Some(unknown) = self.hotkeys.keys().find(|k| WindowCommand::from_key(k).is_none()) {
+            let known: Vec<&str> = WindowCommand::ALL.iter().map(|c| c.key()).collect();
+            return Err(format!("windows.hotkeys: no command “{unknown}” (try one of: {})", known.join(", ")));
+        }
+        Ok(WindowCommand::ALL
+            .iter()
+            .map(|&c| (c, self.hotkeys.get(c.key()).cloned().unwrap_or_else(|| c.default_hotkey().to_owned())))
+            .filter(|(_, accel)| !accel.is_empty())
+            .collect())
     }
 }
 
@@ -250,8 +282,68 @@ pub fn set_option(key: &str, value: &Value) -> Result<(), String> {
 }
 
 /// [`set_option`] on a string: replace the first `key = …` line, or add one right after the
-/// line that opens `setup {`.
+/// line that opens `setup {`. `key` may name one table level, `"windows.enabled"`.
 pub fn set_option_in(source: &str, key: &str, value: &Value) -> Result<String, String> {
+    match key.split_once('.') {
+        Some((table, field)) => set_nested(source, table, field, value),
+        None => set_top_level(source, key, value),
+    }
+}
+
+/// `table = { ... field = value ... }`, multi-line or on one line; the table is added if missing.
+fn set_nested(source: &str, table: &str, field: &str, value: &Value) -> Result<String, String> {
+    let mut lines: Vec<String> = source.lines().map(str::to_owned).collect();
+    let opens = |line: &str| {
+        let t = line.trim_start();
+        t.strip_prefix(table).is_some_and(|rest| {
+            let rest = rest.trim_start();
+            rest.starts_with('=') && rest[1..].trim_start().starts_with('{')
+        })
+    };
+    let Some(start) = lines.iter().position(|l| opens(l)) else {
+        // No such table yet: add it, with just this field.
+        let table_line = format!("{table} = {{ {field} = {} }}", value.lua());
+        return set_top_level_raw(source, table, &table_line);
+    };
+    let assignment = format!("{field} = {}", value.lua());
+    // On one line: `windows = { enabled = false, gap = 8 }`.
+    if lines[start].contains('}') {
+        let line = &lines[start];
+        let open = line.find('{').unwrap_or(0);
+        let inner = &line[open + 1..line.rfind('}').unwrap_or(line.len())];
+        let mut parts: Vec<String> = inner.split(',').map(|p| p.trim().to_owned()).filter(|p| !p.is_empty()).collect();
+        match parts.iter_mut().find(|p| p.split('=').next().is_some_and(|k| k.trim() == field)) {
+            Some(part) => *part = assignment,
+            None => parts.insert(0, assignment),
+        }
+        let tail = &line[line.rfind('}').map_or(line.len(), |i| i + 1)..];
+        lines[start] = format!("{}{{ {} }}{tail}", &line[..open], parts.join(", "));
+        return Ok(lines.join("\n") + "\n");
+    }
+    // Across lines: find `field =` at the table's own depth before it closes.
+    let indent: String = lines[start].chars().take_while(|c| c.is_whitespace()).collect();
+    let mut depth = 0i32;
+    for i in start..lines.len() {
+        let line = lines[i].clone();
+        if i > start && depth == 1 {
+            let t = line.trim_start();
+            if t.strip_prefix(field).is_some_and(|rest| rest.trim_start().starts_with('=')) {
+                let own: String = line.chars().take_while(|c| c.is_whitespace()).collect();
+                lines[i] = format!("{own}{assignment},");
+                return Ok(lines.join("\n") + "\n");
+            }
+        }
+        let code = line.split("--").next().unwrap_or("");
+        depth += code.matches('{').count() as i32 - code.matches('}').count() as i32;
+        if depth <= 0 && i > start {
+            break;
+        }
+    }
+    lines.insert(start + 1, format!("{indent}  {assignment},"));
+    Ok(lines.join("\n") + "\n")
+}
+
+fn set_top_level(source: &str, key: &str, value: &Value) -> Result<String, String> {
     let mut lines: Vec<String> = source.lines().map(str::to_owned).collect();
     let assignment = |line: &str| {
         let trimmed = line.trim_start();
@@ -260,16 +352,22 @@ pub fn set_option_in(source: &str, key: &str, value: &Value) -> Result<String, S
     if let Some(line) = lines.iter_mut().find(|l| assignment(l)) {
         let indent: String = line.chars().take_while(|c| c.is_whitespace()).collect();
         *line = format!("{indent}{key} = {},", value.lua());
-    } else {
-        let opens_setup = |line: &String| {
-            let squeezed: String = line.chars().filter(|c| !c.is_whitespace()).collect();
-            !squeezed.starts_with("--") && (squeezed.contains("setup{") || squeezed.contains("setup({"))
-        };
-        let Some(at) = lines.iter().position(opens_setup) else {
-            return Err(format!("couldn't find `genie.setup {{` in init.lua; add `{key} = {}` there", value.lua()));
-        };
-        lines.insert(at + 1, format!("  {key} = {},", value.lua()));
+        return Ok(lines.join("\n") + "\n");
     }
+    set_top_level_raw(source, key, &format!("{key} = {}", value.lua()))
+}
+
+/// Add `line` (an assignment) right after the line that opens `setup {`.
+fn set_top_level_raw(source: &str, key: &str, line: &str) -> Result<String, String> {
+    let mut lines: Vec<String> = source.lines().map(str::to_owned).collect();
+    let opens_setup = |l: &String| {
+        let squeezed: String = l.chars().filter(|c| !c.is_whitespace()).collect();
+        !squeezed.starts_with("--") && (squeezed.contains("setup{") || squeezed.contains("setup({"))
+    };
+    let Some(at) = lines.iter().position(opens_setup) else {
+        return Err(format!("couldn't find `genie.setup {{` in init.lua; add `{line}` there (for {key})"));
+    };
+    lines.insert(at + 1, format!("  {line},"));
     Ok(lines.join("\n") + "\n")
 }
 
@@ -339,9 +437,39 @@ mod tests {
     }
 
     #[test]
+    fn set_option_edits_nested_tables() {
+        let multi = "genie.setup {\n  windows = {\n    enabled = false,\n    hotkeys = { left_half = \"ctrl+h\" },\n  },\n}\n";
+        let updated = set_option_in(multi, "windows.enabled", &Value::Bool(true)).unwrap();
+        assert!(eval_str(&updated).unwrap().windows.enabled, "{updated}");
+        assert!(updated.contains("left_half"), "other fields stay");
+
+        let one_line = "genie.setup {\n  windows = { gap = 8 },\n}\n";
+        let updated = set_option_in(one_line, "windows.enabled", &Value::Bool(true)).unwrap();
+        let config = eval_str(&updated).unwrap();
+        assert!(config.windows.enabled && config.windows.gap == 8.0, "{updated}");
+
+        let missing = "genie.setup {\n  menubar = true,\n}\n";
+        let updated = set_option_in(missing, "windows.enabled", &Value::Bool(true)).unwrap();
+        assert!(eval_str(&updated).unwrap().windows.enabled, "{updated}");
+    }
+
+    #[test]
     fn set_option_edits_the_starter() {
         let updated = set_option_in(STARTER, "menubar", &Value::Bool(false)).unwrap();
         assert!(!eval_str(&updated).unwrap().menubar);
+    }
+
+    #[test]
+    fn window_bindings_merge_over_rectangle_defaults() {
+        let config = eval_str(r#"genie.setup { windows = { enabled = true, hotkeys = { left_half = "ctrl+alt+h", restore = "" } } }"#).unwrap();
+        assert!(config.windows.enabled);
+        let bindings = config.windows.bindings().unwrap();
+        let get = |key: &str| bindings.iter().find(|(c, _)| c.key() == key).map(|(_, a)| a.as_str());
+        assert_eq!(get("left_half"), Some("ctrl+alt+h"));
+        assert_eq!(get("right_half"), Some("ctrl+alt+right"));
+        assert_eq!(get("restore"), None, "\"\" turns a shortcut off");
+        let typo = eval_str(r#"genie.setup { windows = { hotkeys = { left_halve = "ctrl+h" } } }"#).unwrap();
+        assert!(typo.windows.bindings().unwrap_err().contains("left_halve"));
     }
 
     #[test]

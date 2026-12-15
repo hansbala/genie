@@ -429,8 +429,10 @@ mod tests {
         (History::open(&dir, &config).unwrap(), dir)
     }
 
+    /// Unique per test: tests run in parallel, and the clock can read the same for two of them.
     fn rand_suffix() -> u64 {
-        SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos() as u64
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     }
 
     fn text(t: &str) -> NewClip {

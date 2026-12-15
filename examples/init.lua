@@ -49,6 +49,20 @@ genie.setup {
     skip_concealed = false,
   },
 
+  -- Window management, with Rectangle's shortcuts (off until you turn it on; quit Rectangle
+  -- first, it uses the same keys). Commands are searchable too: "Left Half", "Maximize", ...
+  windows = {
+    enabled = false,
+    gap = 0,
+    -- Change any shortcut, or turn one off with "". Names: left_half, right_half, top_half,
+    -- bottom_half, top_left, top_right, bottom_left, bottom_right, first_third, center_third,
+    -- last_third, first_two_thirds, last_two_thirds, maximize, almost_maximize, maximize_height,
+    -- smaller, larger, center, restore, next_display, previous_display.
+    hotkeys = {
+      -- left_half = "ctrl+alt+left",
+    },
+  },
+
   -- Search engines. Each keyword is also a prefix: type "g" and a space to enter Google mode,
   -- then everything you type searches Google. Backspace on an empty query or Esc leaves it.
   web = {

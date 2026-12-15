@@ -15,6 +15,8 @@ pub struct Engine {
     web: Web,
     /// Queries starting with `/` or `~` browse folders instead of searching.
     explorer: Explorer,
+    /// "Left Half", "Maximize", ... while window management is on.
+    windows: Option<crate::windows::WindowCommands>,
     max_results: usize,
     scratch: Vec<Item>,
 }
@@ -31,6 +33,7 @@ impl Engine {
             providers,
             web: Web::new(&config.web),
             explorer: Explorer::default(),
+            windows: config.windows.enabled.then(Default::default),
             max_results: config.max_results.max(1),
             scratch: Vec::new(),
         }
@@ -49,6 +52,9 @@ impl Engine {
         for provider in &mut self.providers {
             provider.query(&query, &mut self.scratch);
         }
+        if let Some(windows) = &mut self.windows {
+            windows.query(&query, &mut self.scratch);
+        }
         self.web.query(&query, &mut self.scratch);
         // Stable: providers listed first win ties.
         self.scratch.sort_by(|a, b| b.tier.cmp(&a.tier).then(b.score.cmp(&a.score)));
@@ -57,6 +63,11 @@ impl Engine {
         let matches = self.scratch.len() - fallbacks;
         self.scratch.drain(matches.min(self.max_results - fallbacks)..matches);
         group_by_section(&self.scratch)
+    }
+
+    /// Turn window management's commands on or off.
+    pub fn set_windows(&mut self, on: bool) {
+        self.windows = on.then(Default::default);
     }
 
     /// The display name of the search mode `keyword` starts (`"g"` → `"Google"`), if any.

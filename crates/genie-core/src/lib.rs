@@ -10,6 +10,7 @@ mod engine;
 mod fuzzy;
 mod item;
 pub mod providers;
+pub mod windows;
 
 pub use config::Config;
 pub use engine::{Engine, Notify};

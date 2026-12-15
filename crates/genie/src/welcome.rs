@@ -51,6 +51,9 @@ pub struct Welcome {
     /// Accessibility: lets Genie press ⌘V to paste clipboard history into other apps.
     pub accessibility: bool,
     clip_hotkey: String,
+    /// Window management (off until turned on), and whether Rectangle is running alongside.
+    pub windows: bool,
+    pub rectangle_running: bool,
     /// A setting couldn't be written to init.lua.
     pub error: Option<String>,
     icon: Option<Image>,
@@ -75,6 +78,8 @@ impl Welcome {
             full_disk_access: false,
             accessibility: false,
             clip_hotkey: config.clipboard.hotkey.clone(),
+            windows: config.windows.enabled,
+            rectangle_running: false,
             error: None,
             icon: None,
             cache: None,
@@ -113,7 +118,11 @@ impl Welcome {
             while watching.load(Ordering::Acquire) {
                 let (spotlight, full_disk) = (system::spotlight_has_cmd_space(), system::full_disk_access());
                 let accessibility = crate::pasteboard::accessibility_trusted();
-                me.update(move |w: &mut Welcome, _| w.observed(spotlight, full_disk, accessibility));
+                let rectangle = crate::window_manager::rectangle_running();
+                me.update(move |w: &mut Welcome, _| {
+                    w.rectangle_running = rectangle;
+                    w.observed(spotlight, full_disk, accessibility);
+                });
                 std::thread::sleep(Duration::from_secs(1));
             }
         });
@@ -186,6 +195,12 @@ impl Welcome {
         self.launch_at_login = on;
         login::sync(on);
         self.save("launch_at_login", Value::Bool(on));
+    }
+
+    fn set_windows(&mut self, on: bool) {
+        self.windows = on;
+        self.launcher.update(move |g: &mut Genie, _| g.set_windows_enabled(on));
+        self.save("windows.enabled", Value::Bool(on));
     }
 
     fn set_menubar(&mut self, on: bool) {
@@ -489,8 +504,17 @@ fn settings(s: &Welcome, p: &Palette) -> El {
                 p,
             ),
             setting_row(
+                "Window management",
+                match (s.windows, s.rectangle_running) {
+                    (true, true) => "Rectangle is running and uses the same shortcuts — quit it to use Genie’s.",
+                    _ => "Snap windows with ⌃⌥ + arrows, using Rectangle’s shortcuts.",
+                },
+                switch("windows", s.windows, p).on_press(|s: &mut Welcome| s.set_windows(!s.windows)),
+                p,
+            ),
+            setting_row(
                 "Accessibility",
-                "Lets Genie paste clipboard history into the app you’re using.",
+                "Lets Genie paste clipboard history and move windows.",
                 accessibility,
                 p,
             ),

@@ -324,6 +324,7 @@ fn symbol_tile(name: &str) -> El {
         "warning" => (&symbols::WARNING, 0xFF9F0A),
         "calc" => (&symbols::CALC, 0xFF9F0A),
         "clipboard" => (&symbols::CLIPBOARD, 0x30B0C7),
+        "window" => (&symbols::WINDOW, 0x5E5CE6),
         "trash" => (&symbols::TRASH, 0x8E8E93),
         "text" => (&symbols::TEXT, 0x8E8E93),
         _ => (&symbols::DOT, 0x8E8E93),
