@@ -23,6 +23,7 @@ pub fn run(s: &mut Genie, tx: &mut Tx, action: Action) {
         Action::ShowWelcome => s.open_welcome(),
         Action::ReloadConfig => return tx.relaunch(),
         Action::Quit => return tx.quit(),
+        Action::System(genie_core::SystemCommand::EmptyTrash) => return s.empty_trash(tx),
         Action::System(command) => system::run(command),
         Action::PasteClip(id) => return s.paste_clip(id, false, tx),
         Action::ShowClipboard => return s.show_clipboard(),

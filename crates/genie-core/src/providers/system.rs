@@ -21,6 +21,7 @@ const COMMANDS: &[Command] = &[
     Command { title: "Lock Screen", subtitle: "", symbol: "lock", aliases: &["lock"], section: "System", action: Action::System(SystemCommand::LockScreen) },
     Command { title: "Start Screen Saver", subtitle: "", symbol: "display", aliases: &["screensaver"], section: "System", action: Action::System(SystemCommand::ScreenSaver) },
     Command { title: "Sleep", subtitle: "", symbol: "moon", aliases: &["suspend"], section: "System", action: Action::System(SystemCommand::Sleep) },
+    Command { title: "Empty Trash", subtitle: "", symbol: "trash", aliases: &["empty trash", "trash", "empty bin", "bin", "clear trash"], section: "System", action: Action::System(SystemCommand::EmptyTrash) },
     Command { title: "Restart…", subtitle: "", symbol: "restart", aliases: &["reboot", "restart"], section: "System", action: Action::System(SystemCommand::Restart) },
     Command { title: "Shut Down…", subtitle: "", symbol: "power", aliases: &["shutdown", "power off", "turn off"], section: "System", action: Action::System(SystemCommand::ShutDown) },
     Command { title: "Log Out…", subtitle: "", symbol: "logout", aliases: &["logout", "sign out"], section: "System", action: Action::System(SystemCommand::LogOut) },

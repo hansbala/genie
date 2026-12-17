@@ -68,6 +68,8 @@ pub enum SystemCommand {
     LockScreen,
     ScreenSaver,
     Sleep,
+    /// Asks first (↩ twice): it can't be undone.
+    EmptyTrash,
     /// These three show macOS's own confirmation dialog.
     Restart,
     ShutDown,

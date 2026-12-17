@@ -129,6 +129,8 @@ pub struct Genie {
     pub form: Option<GoForm>,
     pub status: Option<String>,
     golink_delete: Option<String>,
+    /// Empty Trash was picked once: ↩ again empties it.
+    trash_confirm: bool,
     /// A golink server's answer for the link being typed (`go/prs/bradfitz` → its final URL).
     pub golink_preview: Option<golink_ui::Preview>,
     fuzzy: genie_core::Fuzzy,
@@ -187,6 +189,7 @@ impl Genie {
             form: None,
             status: None,
             golink_delete: None,
+            trash_confirm: false,
             fuzzy: genie_core::Fuzzy::default(),
             emojis: Vec::new(),
             window_hotkeys: Vec::new(),
@@ -461,6 +464,7 @@ impl Genie {
             return;
         }
         self.golink_delete = None;
+        self.trash_confirm = false;
         self.status = match self.golinks.delete(&name) {
             Ok(()) => Some(format!("Deleted go/{name}")),
             Err(err) => Some(err),
@@ -717,8 +721,40 @@ impl Genie {
                 self.results.push(warning("clipboard", "Clipboard history isn't working — ↩ to edit init.lua", problem, Action::EditConfig));
             }
         }
+        self.describe_trash();
         self.picked = self.picked.min(self.results.len().saturating_sub(1));
         self.request_icons();
+    }
+
+    /// Empty Trash's row says what it would delete, and asks once more before it does.
+    fn describe_trash(&mut self) {
+        let empty_trash = Action::System(genie_core::SystemCommand::EmptyTrash);
+        let Some(item) = self.results.iter_mut().find(|i| i.action == empty_trash) else { return };
+        let count = system::trash_count();
+        let items = |n: usize| if n == 1 { "1 item".to_owned() } else { format!("{n} items") };
+        item.subtitle = match (self.trash_confirm, count) {
+            (_, Some(0)) => "The Trash is empty".into(),
+            (true, Some(n)) => format!("↩ again to delete {} for good", items(n)),
+            (true, None) => "↩ again to delete everything in it for good".into(),
+            (false, Some(n)) => items(n),
+            (false, None) => String::new(),
+        };
+        if self.trash_confirm && count != Some(0) {
+            item.title = "Empty Trash?".into();
+        }
+    }
+
+    /// ↩ on Empty Trash: the first time asks, the second empties it.
+    pub fn empty_trash(&mut self, tx: &mut Tx) {
+        if system::trash_count() == Some(0) {
+            return self.hide(tx);
+        }
+        if !self.trash_confirm {
+            self.trash_confirm = true;
+            return self.rerun();
+        }
+        system::run(genie_core::SystemCommand::EmptyTrash);
+        self.hide(tx);
     }
 
     /// The query changed: enter a search mode on `<prefix><space>`, then search.
@@ -731,6 +767,7 @@ impl Genie {
         }
         self.status = None;
         self.golink_delete = None;
+        self.trash_confirm = false;
         // The emoji prefix: a symbol (":") opens the picker at once, a word needs a space.
         let prefix = self.emoji_prefix.clone();
         let symbol = prefix.chars().next().is_some_and(|c| !c.is_alphanumeric());
@@ -868,6 +905,7 @@ impl Genie {
         self.form = None;
         self.status = None;
         self.golink_delete = None;
+        self.trash_confirm = false;
         tx.close_window();
     }
 

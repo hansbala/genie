@@ -6,8 +6,9 @@
 -->
 <plist version="1.0">
 <dict>
-	<!-- Restart… / Shut Down… / Log Out… ask loginwindow for its confirmation dialogs with an
-	     Apple event (through osascript). macOS still asks the user once before allowing it. -->
+	<!-- Restart… / Shut Down… / Log Out… ask loginwindow for its confirmation dialogs, and Empty
+	     Trash asks Finder, with an Apple event (through osascript). macOS still asks the user
+	     once before allowing each. -->
 	<key>com.apple.security.automation.apple-events</key>
 	<true/>
 </dict>

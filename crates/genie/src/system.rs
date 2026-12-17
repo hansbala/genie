@@ -15,12 +15,23 @@ pub fn run(command: SystemCommand) {
         }
         SystemCommand::ScreenSaver => spawn(Command::new("/usr/bin/open").args(["-a", "ScreenSaverEngine"])),
         SystemCommand::Sleep => spawn(Command::new("/usr/bin/pmset").arg("sleepnow")),
+        // Finder empties every Trash (on other disks too) as its menu command does.
+        SystemCommand::EmptyTrash => {
+            spawn(Command::new("/usr/bin/osascript").args(["-e", "tell application \"Finder\" to empty trash"]));
+        }
         // Ask loginwindow for the same confirmation dialogs as the  menu (Apple's
         // kAEShowRestartDialog / kAEShowShutdownDialog / kAELogOut), so nothing happens unconfirmed.
         SystemCommand::Restart => loginwindow("rrst"),
         SystemCommand::ShutDown => loginwindow("rsdn"),
         SystemCommand::LogOut => loginwindow("logo"),
     }
+}
+
+/// Items in your Trash, or None when Genie can't look (it needs Full Disk Access to).
+pub fn trash_count() -> Option<usize> {
+    let trash = Path::new(&std::env::var_os("HOME")?).join(".Trash");
+    let entries = std::fs::read_dir(trash).ok()?;
+    Some(entries.flatten().filter(|e| e.file_name() != ".DS_Store").count())
 }
 
 fn loginwindow(event: &str) {
