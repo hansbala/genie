@@ -407,27 +407,58 @@ pub fn parse_export(text: &str) -> Vec<RemoteLink> {
 }
 
 /// Fetch a golink server's links (`<server>/.export`). Blocking: call it off the UI thread.
+///
+/// Follows redirects: on a tailnet with HTTPS, `http://go` redirects to
+/// `https://go.<tailnet>.ts.net`. An answer that isn't an export (a login page, say) is an
+/// error, so it never replaces the links kept from last time.
 pub fn fetch_server(server: &str) -> Result<Vec<RemoteLink>, String> {
     let out = std::process::Command::new("/usr/bin/curl")
         .args(["--silent", "--show-error", "--fail", "--max-time", "8"])
+        .args(["--location", "--max-redirs", "5", "--proto-redir", "=http,https"])
         .arg(format!("{server}/.export"))
         .output()
         .map_err(|e| format!("curl: {e}"))?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
     }
-    Ok(parse_export(&String::from_utf8_lossy(&out.stdout)))
+    let body = String::from_utf8_lossy(&out.stdout);
+    let links = parse_export(&body);
+    if links.is_empty() && !body.trim().is_empty() {
+        return Err(format!("{server}/.export isn't a golink export"));
+    }
+    Ok(links)
 }
 
 /// Where a server's link goes, without going there: the server's redirect target. Blocking.
+/// Redirects that only move the same link to another address (`http://go/prs` →
+/// `https://go.example.ts.net/prs`) are followed, to the link's real destination.
 pub fn ask_server(url: &str) -> Option<String> {
-    let out = std::process::Command::new("/usr/bin/curl")
-        .args(["--silent", "--max-time", "3", "--output", "/dev/null", "--write-out", "%{redirect_url}"])
-        .arg(url)
-        .output()
-        .ok()?;
-    let target = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-    (!target.is_empty()).then_some(target)
+    let mut url = url.to_owned();
+    for _ in 0..4 {
+        let out = std::process::Command::new("/usr/bin/curl")
+            .args(["--silent", "--max-time", "3", "--output", "/dev/null", "--write-out", "%{redirect_url}"])
+            .arg(&url)
+            .output()
+            .ok()?;
+        let target = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+        if target.is_empty() {
+            return None;
+        }
+        if !same_link_elsewhere(&url, &target) {
+            return Some(target);
+        }
+        url = target;
+    }
+    None
+}
+
+/// `b` is `a` on another scheme or host: the same path and query.
+fn same_link_elsewhere(a: &str, b: &str) -> bool {
+    fn path(url: &str) -> &str {
+        let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+        rest.find('/').map_or("/", |i| &rest[i..])
+    }
+    a != b && path(a) == path(b)
 }
 
 /// A Lua state with LuaJIT's compiler off: go link functions run often, and compiled code
@@ -582,6 +613,48 @@ fn escape_path(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redirects_that_only_move_the_link_are_seen_through() {
+        assert!(same_link_elsewhere("http://go/prs/bradfitz", "https://go.example.ts.net/prs/bradfitz"));
+        assert!(same_link_elsewhere("http://go/x?q=1", "https://go/x?q=1"));
+        assert!(!same_link_elsewhere("http://go/prs/bradfitz", "https://github.com/pulls?q=bradfitz"));
+        assert!(!same_link_elsewhere("http://go/prs", "http://go/prs"));
+    }
+
+    /// A local server that answers like `http://go` on a tailnet with HTTPS (a redirect to the
+    /// real server) and one that answers like a login page.
+    #[test]
+    fn fetches_through_redirects_and_refuses_non_exports() {
+        use std::io::{Read, Write};
+        fn serve(reply: impl Fn(&str) -> String + Send + 'static) -> String {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = format!("http://{}", listener.local_addr().unwrap());
+            std::thread::spawn(move || {
+                for mut stream in listener.incoming().flatten() {
+                    let mut buf = [0u8; 2048];
+                    let n = stream.read(&mut buf).unwrap_or(0);
+                    let request = String::from_utf8_lossy(&buf[..n]).into_owned();
+                    let path = request.split_whitespace().nth(1).unwrap_or("/").to_owned();
+                    stream.write_all(reply(&path).as_bytes()).ok();
+                }
+            });
+            addr
+        }
+        let ok = |body: &str| format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        let export = r#"{"Short":"prs","Long":"https://github.com/pulls","Owner":"a@example.com"}"#.to_owned();
+        let real = serve(move |_| ok(&export));
+        let target = real.clone();
+        let redirecting = serve(move |path| {
+            format!("HTTP/1.1 301 Moved Permanently\r\nLocation: {target}{path}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        });
+        let links = fetch_server(&redirecting).unwrap();
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].short, "prs");
+
+        let login = serve(move |_| ok("<html>Sign in to continue</html>"));
+        assert!(fetch_server(&login).is_err());
+    }
 
     fn store(source: &str) -> (GoLinks, PathBuf) {
         static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
