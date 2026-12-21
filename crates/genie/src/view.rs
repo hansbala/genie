@@ -97,6 +97,8 @@ fn search_bar(s: &Genie, p: &Palette) -> El {
         .label("Search")
         .single_line()
         .grow(1.0)
+        // Fill the bar but no more: a long query scrolls under the caret, inside the bar.
+        .shrink()
         .color(p.label)
         .placeholder(placeholder, p.tertiary)
         .on_edit(|s: &mut Genie| &mut s.query)
@@ -268,6 +270,8 @@ fn golink_form(form: &crate::golink_ui::GoForm, p: &Palette) -> El {
             .label(FIELDS[i])
             .single_line()
             .grow(1.0)
+            // A long URL scrolls under the caret instead of running past the card.
+            .shrink()
             .color(p.label)
             .placeholder(placeholder.to_owned(), p.tertiary)
             .on_edit(move |s: &mut Genie| s.form_field(i))
