@@ -22,6 +22,7 @@ mlua = { version = "0.10", features = ["luajit", "vendored", "serialize"] }
 serde = { version = "1", features = ["derive"] }
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde_json = "1"
+plist = "1"
 # Same versions Rune uses, so they're built once.
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", features = ["std", "NSArray", "NSData", "NSString", "NSURL", "NSObject", "NSDictionary", "NSGeometry", "NSEnumerator"] }

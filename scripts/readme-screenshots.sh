@@ -31,6 +31,7 @@ shots=(
   "windows windows"
   "history history-search"
   "system system"
+  "settings system-settings"
   "welcome hello welcome"
 )
 

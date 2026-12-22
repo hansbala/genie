@@ -59,6 +59,7 @@ then one key: a letter or digit, `space`, `enter`, `tab`, `escape`, `backspace`,
 | `launch_at_login` | bool | `true` | Start Genie when you log in. |
 | `max_results` | number | `8` | Most rows in a normal search. |
 | `apps.dirs` | list of paths | `{}` | Extra folders to search for `.app` bundles, besides `/Applications`, `/System/Applications` and `~/Applications`. |
+| `settings.enabled` | bool | `true` | Search System Settings: its pages ("Login Items", "Battery") and what's on them ("Open at Login", "Full Disk Access"). |
 | `files.enabled` | bool | `true` | Search files and folders (Spotlight's index). |
 | `files.dirs` | list of paths | `{ "~" }` | Folders searched, recursively. |
 | `files.exclude` | list of names | `{}` | Folder or file names left out anywhere in a path. Hidden folders, `~/Library`, `node_modules`, `target`, `build`, `dist`, `Pods`, `SourcePackages` and `DerivedData` are always left out. |

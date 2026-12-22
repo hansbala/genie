@@ -117,6 +117,15 @@ also have Genie reopen on your last search, the way Spotlight does.
   <img src="docs/images/history.jpg" width="620" alt="Searching past queries">
 </p>
 
+### Find any setting
+
+Jump straight to a page of System Settings, or to what's on it: `login items`, `full disk
+access`, `night shift`, `low power mode`. <kbd>↩</kbd> opens System Settings right there.
+
+<p align="center">
+  <img src="docs/images/settings.jpg" width="620" alt="Finding Login Items in System Settings">
+</p>
+
 ### Control your Mac
 
 Lock the screen, sleep, start the screen saver, restart, shut down or log out, all by name.

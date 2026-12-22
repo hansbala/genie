@@ -21,6 +21,10 @@ genie.setup {
     dirs = {},
   },
 
+  -- System Settings: its pages ("Login Items", "Battery") and what's on them ("Open at Login",
+  -- "Full Disk Access", "Night Shift"). ↩ opens System Settings right there.
+  settings = { enabled = true },
+
   -- Files and folders, from Spotlight's index. ↩ opens (folders open in Finder),
   -- ⌘↩ reveals in Finder, double-tap ⇧ previews with Quick Look.
   files = {

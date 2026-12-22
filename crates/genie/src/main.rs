@@ -1165,6 +1165,7 @@ fn main() {
             ("calc", |s| scene(s, "5 km to mi")),
             ("web", |s| scene(s, "g rune ui framework")),
             ("system", |s| scene(s, "lock")),
+            ("system-settings", |s| scene(s, "login")),
             ("power", |s| scene(s, "sh")),
             ("files", |s| scene(s, "genie")),
             ("welcome", |s| scene(s, "welcome")),

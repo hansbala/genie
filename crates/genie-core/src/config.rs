@@ -22,6 +22,7 @@ pub struct Config {
     pub max_results: usize,
     pub apps: AppsConfig,
     pub files: FilesConfig,
+    pub settings: SettingsConfig,
     pub web: WebConfig,
     pub clipboard: ClipboardConfig,
     pub windows: WindowsConfig,
@@ -62,6 +63,7 @@ impl Default for Config {
             launch_at_login: true,
             max_results: 8,
             apps: AppsConfig::default(),
+            settings: SettingsConfig::default(),
             files: FilesConfig::default(),
             web: WebConfig::default(),
             clipboard: ClipboardConfig::default(),
@@ -78,6 +80,19 @@ impl Default for Config {
 pub struct AppsConfig {
     /// Extra folders to search for `.app` bundles, beside the standard ones.
     pub dirs: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SettingsConfig {
+    /// Search System Settings: its pages ("Login Items") and what's on them ("Open at Login").
+    pub enabled: bool,
+}
+
+impl Default for SettingsConfig {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]

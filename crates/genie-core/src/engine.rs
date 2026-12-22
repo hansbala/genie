@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use crate::providers::paths::{self, Explorer};
-use crate::providers::{apps::Apps, calc::Calc, files::Files, system::System, web::Web};
+use crate::providers::{apps::Apps, calc::Calc, files::Files, settings::Settings, system::System, web::Web};
 use crate::{Config, Item, Provider, Query, Tier};
 
 /// Called from any thread when a provider's data changed in the background and the current query
@@ -23,12 +23,16 @@ pub struct Engine {
 
 impl Engine {
     pub fn new(config: &Config, notify: Notify) -> Self {
-        let providers: Vec<Box<dyn Provider>> = vec![
+        let mut providers: Vec<Box<dyn Provider>> = vec![
             Box::new(Calc::default()),
             Box::new(Apps::new(&config.apps, notify.clone())),
             Box::new(System::default()),
-            Box::new(Files::new(&config.files, notify)),
         ];
+        // After apps and commands, so they win ties ("display": Displays the page vs. an app).
+        if config.settings.enabled {
+            providers.push(Box::new(Settings::default()));
+        }
+        providers.push(Box::new(Files::new(&config.files, notify)));
         Self {
             providers,
             web: Web::new(&config.web),
