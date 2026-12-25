@@ -1058,7 +1058,7 @@ dependencies = [
 
 [[package]]
 name = "genie"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "genie-core",
  "objc2 0.6.5",
@@ -1069,7 +1069,7 @@ dependencies = [
 
 [[package]]
 name = "genie-core"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "fend-core",
  "mlua",
