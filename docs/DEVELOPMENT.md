@@ -67,6 +67,9 @@ Launcher scenes: `empty`, `apps`, `calc`, `web`, `google`, `system`, `power`, `f
 `golinks-taken`, `history`, `history-search`, `history-restore`, `clipboard-many`. Welcome window: `hello`, `shortcut`, `waiting`, `settings`, `done`. They're
 listed in `main.rs` (`AppSpec::scenes`). Headless renders draw Liquid Glass as flat grey.
 
+Memory: `GENIE_TEST_IMAGES=<folder of PNGs> cargo run -- --scene clipboard-images ...` puts
+every PNG in the clipboard history; check the running process with `footprint <pid>`.
+
 The README's screenshots (`docs/images/*.jpg`) are these scenes rendered over a grey backdrop
 with default settings, so none of your own files or config show up. Regenerate them after UI
 changes:

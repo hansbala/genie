@@ -22,11 +22,11 @@ mod welcome;
 mod window_manager;
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use genie_core::clipboard::{Clip, History, NewClip};
+use genie_core::clipboard::{Clip, History, NewClip, Scaled};
 use genie_core::emoji::{Emoji, Picker, SkinTone};
 use genie_core::golinks::GoLinks;
 use genie_core::query_history::QueryHistory;
@@ -80,6 +80,10 @@ impl Mode {
 
 /// Typing this and a space in the launcher opens the clipboard history.
 const CLIP_PREFIX: &str = "clip";
+/// Icons kept before the cache starts over (app and file icons are about 12 KB each).
+const MAX_ICONS: usize = 400;
+/// Clipboard previews fit in this many points square: the preview pane, at most.
+const PREVIEW_MAX: f32 = 400.0;
 /// Most clipboard entries listed for one query.
 const CLIP_RESULTS: usize = 200;
 /// Most past queries listed for one `!` search.
@@ -116,6 +120,10 @@ pub struct Genie {
     clip_problem: Option<String>,
     /// Larger images for the clipboard preview pane, by file.
     pub previews: HashMap<PathBuf, Image>,
+    /// Which of `icons` are clipboard image thumbnails: dropped when the launcher closes.
+    thumbnails: Vec<PathBuf>,
+    /// Clipboard images whose small copies are being made.
+    scaling: std::collections::HashSet<(PathBuf, Scaled)>,
     /// Window management: its settings, registered shortcuts, frames to restore, and why some
     /// shortcuts couldn't register.
     windows_config: config::WindowsConfig,
@@ -177,6 +185,8 @@ impl Genie {
             clip_hotkey_id: None,
             clip_problem: None,
             previews: HashMap::new(),
+            thumbnails: Vec::new(),
+            scaling: Default::default(),
             windows_config: config.config.windows.clone(),
             emoji: Picker::new(
                 SkinTone::parse(&config.config.emoji.skin_tone).unwrap_or_default(),
@@ -841,29 +851,86 @@ impl Genie {
     }
 
     pub fn request_icons(&mut self) {
-        let Some(cache) = &self.cache else { return };
+        if self.cache.is_none() {
+            return;
+        }
+        // Icons of everything ever shown would add up over days of searching: start over past
+        // a few hundred (the ones on screen load again at once).
+        if self.icons.len() > MAX_ICONS {
+            self.icons.clear();
+            self.thumbnails.clear();
+        }
+        let mut images = Vec::new();
         for item in &self.results {
             match &item.icon {
                 Icon::File(path) if !self.icons.contains_key(path) => {
-                    self.icons.insert(path.clone(), cache.app_icon(path, view::ICON));
+                    let icon = self.cache.as_ref().map(|c| c.app_icon(path, view::ICON));
+                    self.icons.extend(icon.map(|i| (path.clone(), i)));
                 }
-                Icon::Image(path) if !self.icons.contains_key(path) => {
-                    self.icons.insert(path.clone(), cache.file(path, view::ICON, 2.0));
-                }
+                Icon::Image(path) if !self.icons.contains_key(path) => images.push(path.clone()),
                 _ => {}
             }
         }
-        // The picked image clip, large, for the preview pane (only a few kept).
+        // Clipboard images load from small copies: a screenshot decodes to tens of MB, and
+        // macOS keeps the memory a decode used with the process.
+        let mut missing = Vec::new();
+        for path in images {
+            match self.scaled_image(&path, Scaled::Thumbnail) {
+                Some(scaled) => {
+                    let icon = self.cache.as_ref().map(|c| c.file_scaled(&scaled, view::ICON, 2.0));
+                    self.icons.extend(icon.map(|i| (path.clone(), i)));
+                    self.thumbnails.push(path);
+                }
+                None => missing.push((path, Scaled::Thumbnail)),
+            }
+        }
+        // The picked image clip, larger, for the preview pane (only a few kept).
         if let Some(path) = self.picked_clip().and_then(|c| c.image.clone())
             && !self.previews.contains_key(&path)
-            && let Some(cache) = &self.cache
         {
-            if self.previews.len() > 24 {
-                self.previews.clear();
+            match self.scaled_image(&path, Scaled::Preview) {
+                Some(scaled) => {
+                    if self.previews.len() > 24 {
+                        self.previews.clear();
+                    }
+                    let image = self.cache.as_ref().map(|c| c.file_scaled(&scaled, PREVIEW_MAX, 2.0));
+                    self.previews.extend(image.map(|i| (path, i)));
+                }
+                None => missing.insert(0, (path, Scaled::Preview)),
             }
-            let image = cache.file(&path, view::PREVIEW_W, 2.0);
-            self.previews.insert(path, image);
         }
+        self.make_scaled(missing);
+    }
+
+    /// `image`'s small copy to load, if it's made.
+    fn scaled_image(&self, image: &Path, size: Scaled) -> Option<PathBuf> {
+        let scaled = genie_core::clipboard::scaled_path(image, size);
+        if scaled.exists() {
+            return Some(scaled);
+        }
+        // Headless renders wait for it.
+        headless().then(|| genie_core::clipboard::ensure_scaled(image, size)).flatten()
+    }
+
+    /// Make missing small copies one at a time in the background (each in its own `sips`), then
+    /// load them.
+    fn make_scaled(&mut self, images: Vec<(PathBuf, Scaled)>) {
+        let images: Vec<_> = images.into_iter().filter(|(path, size)| self.scaling.insert((path.clone(), *size))).collect();
+        if images.is_empty() {
+            return;
+        }
+        let me = self.me.clone();
+        std::thread::spawn(move || {
+            for (path, size) in &images {
+                genie_core::clipboard::ensure_scaled(path, *size);
+            }
+            me.update(move |s: &mut Genie, _| {
+                for done in &images {
+                    s.scaling.remove(done);
+                }
+                s.request_icons();
+            });
+        });
     }
 
     fn connect_icons(&mut self, waker: Waker) {
@@ -901,7 +968,11 @@ impl Genie {
         self.picked = 0;
         self.mode = None;
         self.shift_tap = None;
+        // Images are the big ones: let them go until the clipboard opens again.
         self.previews.clear();
+        for path in self.thumbnails.drain(..) {
+            self.icons.remove(&path);
+        }
         self.form = None;
         self.status = None;
         self.golink_delete = None;
@@ -1192,6 +1263,21 @@ fn main() {
                     }
                 }
                 scene(s, "");
+            }),
+            // Memory check: every PNG in $GENIE_TEST_IMAGES as an image clip (screenshot-sized
+            // ones show what a long clipboard history of screenshots costs).
+            ("clipboard-images", |s| {
+                clipboard_scene(s);
+                let dir = std::env::var_os("GENIE_TEST_IMAGES").map(PathBuf::from).unwrap_or_default();
+                let mut files: Vec<PathBuf> = std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
+                files.sort();
+                if let Some(history) = &mut s.history {
+                    for file in files.iter().filter(|f| f.extension().is_some_and(|x| x == "png")) {
+                        let Ok(png) = std::fs::read(file) else { continue };
+                        history.add(NewClip { png: Some(png), size: Some((3456, 2234)), app_name: "Screenshot".into(), ..NewClip::default() }).ok();
+                    }
+                }
+                s.rerun();
             }),
             ("clipboard-many", |s| {
                 clipboard_scene(s);

@@ -256,7 +256,7 @@ impl History {
             let clip = self.clips.remove(index);
             self.db.execute("DELETE FROM clips WHERE id = ?1", params![id]).map_err(|e| e.to_string())?;
             if let Some(image) = clip.image {
-                std::fs::remove_file(image).ok();
+                remove_image(&image);
             }
         }
         Ok(())
@@ -266,7 +266,7 @@ impl History {
         self.db.execute("DELETE FROM clips", []).map_err(|e| e.to_string())?;
         for clip in self.clips.drain(..) {
             if let Some(image) = clip.image {
-                std::fs::remove_file(image).ok();
+                remove_image(&image);
             }
         }
         Ok(())
@@ -291,7 +291,7 @@ impl History {
         for (id, image) in &doomed {
             self.db.execute("DELETE FROM clips WHERE id = ?1", params![id]).ok();
             if let Some(image) = image {
-                std::fs::remove_file(image).ok();
+                remove_image(Path::new(image));
             }
         }
         let ids: std::collections::HashSet<i64> = doomed.iter().map(|(id, _)| *id).collect();
@@ -329,6 +329,81 @@ fn content_hash(kind: ClipKind, text: &str, png: Option<&[u8]>) -> i64 {
         png.hash(&mut hasher);
     }
     hasher.finish() as i64
+}
+
+/// A smaller copy of an image clip, for showing it: a screenshot decodes to tens of MB, and
+/// the memory a decode used stays with the process.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Scaled {
+    /// A row's icon (28 points).
+    Thumbnail,
+    /// The preview pane (up to 400 points).
+    Preview,
+}
+
+impl Scaled {
+    /// Longest side in pixels (2× the points it draws at).
+    pub fn max_px(self) -> u32 {
+        match self {
+            Self::Thumbnail => 64,
+            Self::Preview => 800,
+        }
+    }
+
+    fn suffix(self) -> &'static str {
+        match self {
+            Self::Thumbnail => "thumb.png",
+            Self::Preview => "preview.png",
+        }
+    }
+}
+
+/// Where `image`'s scaled copy goes (`abc.png` → `abc.thumb.png`), or `image` itself when it's
+/// small enough already.
+pub fn scaled_path(image: &Path, size: Scaled) -> PathBuf {
+    match png_size(image) {
+        Some((w, h)) if w.max(h) <= size.max_px() => image.to_owned(),
+        _ => image.with_extension(size.suffix()),
+    }
+}
+
+/// The scaled copy of `image`, made now if it's missing. Blocking: macOS's `sips` scales it in
+/// its own process, so the full-size pixels never live in Genie's memory.
+pub fn ensure_scaled(image: &Path, size: Scaled) -> Option<PathBuf> {
+    let scaled = scaled_path(image, size);
+    if scaled.exists() {
+        return Some(scaled);
+    }
+    let made = std::process::Command::new("/usr/bin/sips")
+        .args(["-s", "format", "png", "-Z", &size.max_px().to_string()])
+        .arg(image)
+        .arg("--out")
+        .arg(&scaled)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    (made && scaled.exists()).then_some(scaled)
+}
+
+/// A PNG's width and height, from its header.
+fn png_size(path: &Path) -> Option<(u32, u32)> {
+    use std::io::Read;
+    let mut header = [0u8; 24];
+    std::fs::File::open(path).ok()?.read_exact(&mut header).ok()?;
+    if &header[..8] != b"\x89PNG\r\n\x1a\n" || &header[12..16] != b"IHDR" {
+        return None;
+    }
+    let side = |at: usize| u32::from_be_bytes([header[at], header[at + 1], header[at + 2], header[at + 3]]);
+    Some((side(16), side(20)))
+}
+
+/// An image clip's file and its scaled copies.
+fn remove_image(image: &Path) {
+    std::fs::remove_file(image).ok();
+    for size in [Scaled::Thumbnail, Scaled::Preview] {
+        std::fs::remove_file(image.with_extension(size.suffix())).ok();
+    }
 }
 
 pub(crate) fn now() -> i64 {
@@ -466,6 +541,28 @@ mod tests {
         let reopened = History::open(&dir, &ClipboardConfig::default()).unwrap();
         assert_eq!(reopened.len(), 3);
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn images_get_small_copies_made_outside_genie_and_removed_with_them() {
+        let dir = std::env::temp_dir().join(format!("genie-scaled-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let big = dir.join("big.png");
+        // A 300×200 PNG, made by sips from the app icon.
+        std::fs::write(dir.join("icon.png"), include_bytes!("../../../assets/icon-1024.png")).unwrap();
+        let ok = std::process::Command::new("/usr/bin/sips")
+            .args(["-z", "200", "300"]).arg(dir.join("icon.png")).arg("--out").arg(&big)
+            .stdout(std::process::Stdio::null()).status().unwrap().success();
+        assert!(ok);
+        assert_eq!(png_size(&big), Some((300, 200)));
+        let thumb = ensure_scaled(&big, Scaled::Thumbnail).unwrap();
+        assert_eq!(thumb, dir.join("big.thumb.png"));
+        assert_eq!(png_size(&thumb).map(|(w, _)| w), Some(64));
+        // Small enough already: the image itself.
+        assert_eq!(ensure_scaled(&big, Scaled::Preview), Some(big.clone()));
+        remove_image(&big);
+        assert!(!big.exists() && !thumb.exists());
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
